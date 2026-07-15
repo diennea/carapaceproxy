@@ -305,4 +305,22 @@ public class RequestMatcherTest {
             assertFalse(matcher.matches(request));
         }
     }
+
+    @Test
+    public void testAbsoluteFormRequestTargetMatchesPathRule() throws Exception {
+        // An absolute-form request target (scheme://authority/path) is valid HTTP/1.1 and
+        // is forwarded to the backend as just "/path" (see ProxyRequest.getUri()). A
+        // path-anchored route/ACL must therefore still match on "/path"; otherwise it can
+        // be bypassed by sending the same request in absolute form.
+        HttpServerRequest serverRequest = mock(HttpServerRequest.class);
+        when(serverRequest.uri()).thenReturn("http://victim.example/admin/secret");
+        when(serverRequest.method()).thenReturn(HttpMethod.GET);
+        when(serverRequest.scheme()).thenReturn("http");
+        when(serverRequest.protocol()).thenReturn("HTTP/1.1");
+
+        ProxyRequest request = new ProxyRequest(serverRequest, null, null);
+
+        RequestMatcher matcher = new RequestMatchParser("request.uri ~ \"/admin/.*\"").parse();
+        assertTrue(matcher.matches(request));
+    }
 }
