@@ -10,7 +10,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import java.util.Map;
 import org.carapaceproxy.server.config.RequestFilterConfiguration;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class XTlsProtocolFilterIT extends AbstractXTlsFilterTest {
 
@@ -25,7 +25,7 @@ public class XTlsProtocolFilterIT extends AbstractXTlsFilterTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true", "false"})
+    @ValueSource(booleans = {true, false})
     public void testHttpsWithFilter(boolean http1) throws Exception {
         WireMockServer wireMockRule = newWireMock(http1);
         wireMockRule.start();
@@ -42,7 +42,7 @@ public class XTlsProtocolFilterIT extends AbstractXTlsFilterTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true", "false"})
+    @ValueSource(booleans = {true, false})
     public void testHttpsWithoutFilter(boolean http1) throws Exception {
         WireMockServer wireMockRule = newWireMock(http1);
         wireMockRule.start();
@@ -57,25 +57,9 @@ public class XTlsProtocolFilterIT extends AbstractXTlsFilterTest {
         }
     }
 
+    // No filter over plaintext: runs here once for both X-TLS filters. The filters' own plaintext behaviour is unit-tested.
     @ParameterizedTest
-    @CsvSource({"true", "false"})
-    public void testHttpWithFilter(boolean http1) throws Exception {
-        WireMockServer wireMockRule = newWireMock(http1);
-        wireMockRule.start();
-        try {
-            setupWireMockForProtocolFilter(wireMockRule);
-            try (var server = startServer(wireMockRule, http1, false,
-                    new RequestFilterConfiguration(XTlsProtocolRequestFilter.TYPE, Map.of()))) {
-                assertResponseContains(http1, server.getLocalPort(), false, "it <b>absent</b> !!");
-            }
-            wireMockRule.checkForUnmatchedRequests();
-        } finally {
-            wireMockRule.stop();
-        }
-    }
-
-    @ParameterizedTest
-    @CsvSource({"true", "false"})
+    @ValueSource(booleans = {true, false})
     public void testHttpWithoutFilter(boolean http1) throws Exception {
         WireMockServer wireMockRule = newWireMock(http1);
         wireMockRule.start();
