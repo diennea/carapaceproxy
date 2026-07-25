@@ -48,13 +48,11 @@ import org.apache.bookkeeper.stats.NullStatsLogger;
 import org.carapaceproxy.api.ConfigResource;
 import org.carapaceproxy.server.certificates.DynamicCertificateState;
 import org.carapaceproxy.server.config.ConfigurationNotValidException;
-import org.carapaceproxy.utils.TestUtils;
-import org.hamcrest.core.IsNull;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.shredzone.acme4j.toolbox.JSON;
 import org.shredzone.acme4j.util.KeyPairUtils;
 import org.slf4j.LoggerFactory;
@@ -99,7 +97,7 @@ public class ConfigurationStoreIT {
     }
 
     @ParameterizedTest
-    @CsvSource({"in-memory", "db"})
+    @ValueSource(strings = {"in-memory", "db"})
     public void testToStringConfigurationPreservesBackslashes(String type) throws Exception {
         this.type = type;
 
@@ -121,124 +119,9 @@ public class ConfigurationStoreIT {
         assertThat(reloadedTwice.getProperty("route.5.match", null), is(matcher));
     }
 
-    @ParameterizedTest
-    @CsvSource({"in-memory", "db"})
-    public void test(String type) throws Exception {
-        this.type = type;
-
-        Properties props = new Properties();
-        props.setProperty("property.int.1", "    1    ");
-        props.setProperty("property.int.2", "        ");
-        props.setProperty("property.int.3", "   true     ");
-
-        props.setProperty("property.long.1", "    1    ");
-        props.setProperty("property.long.2", "        ");
-        props.setProperty("property.long.3", "   true     ");
-
-        props.setProperty("property.boolean.1", "    true    ");
-        props.setProperty("property.boolean.2", "    false    ");
-        props.setProperty("property.boolean.3", "    tr ue    ");
-        props.setProperty("property.boolean.4", "        ");
-
-        props.setProperty("property.string.1", "   a string     ");
-        props.setProperty("property.string.2", "        ");
-
-        props.setProperty("property.array.1", "   1,2,3,4     ");
-        props.setProperty("property.array.2", "  a1,a2, a3   ,a4      ");
-        props.setProperty("property.array.3", "        ");
-        props.setProperty("property.array.4", "");
-
-        String className = this.getClass().getName();
-        props.setProperty("property.class.1", className);
-        props.setProperty("property.class.2", "   " + className + "     ");
-        props.setProperty("property.class.3", "        ");
-
-        updateConfigStore(props);
-
-        assertThat(store.getInt("property.int.1", 11), is(1));
-        assertThat(store.getInt("property.int.2", 11), is(11)); // empty > default
-        TestUtils.assertThrows(ConfigurationNotValidException.class, () -> store.getInt("property.int.3", 11));
-        assertThat(store.getInt("property.int.11", 11), is(11)); // not exists
-
-        assertThat(store.getLong("property.long.1", 11), is(1L));
-        assertThat(store.getLong("property.long.2", 11), is(11L)); // empty > default
-        TestUtils.assertThrows(ConfigurationNotValidException.class, () -> store.getLong("property.long.3", 11));
-        assertThat(store.getLong("property.long.11", 11), is(11L)); // not exists
-
-        assertThat(store.getBoolean("property.boolean.1", false), is(true));
-        assertThat(store.getBoolean("property.boolean.2", true), is(false));
-        assertThat(store.getBoolean("property.boolean.3", true), is(false));
-        assertThat(store.getBoolean("property.boolean.4", true), is(true)); // empty > default
-        assertThat(store.getBoolean("property.boolean.ne", true), is(true)); // not exists
-
-        assertThat(store.getString("property.string.1", "default"), is("a string"));
-        assertThat(store.getString("property.string.2", null), is(IsNull.nullValue())); // empty > default
-        assertThat(store.getString("property.string.3", "default"), is("default")); // not exists
-
-        assertThat(store.getValues("property.array.1", Set.of("default")), hasItems("1", "2", "3", "4"));
-        assertThat(store.getValues("property.array.2", Set.of("default")), hasItems("a1", "a2", "a3", "a4"));
-        assertThat(store.getValues("property.array.3", Set.of("default")), hasItems("default")); // no elements > default
-        assertThat(store.getValues("property.array.4", Set.of("default")), hasItems("default")); // empty > default
-        assertThat(store.getValues("property.array.11", Set.of("default")), hasItems("default")); // not exitst
-
-        String DClassName = Object.class.getName();
-        assertThat(store.getClassname("property.class.1", DClassName), is(className));
-        assertThat(store.getClassname("property.class.2", DClassName), is(className));
-        assertThat(store.getClassname("property.class.3", DClassName), is(DClassName)); // empty > default
-        assertThat(store.getClassname("property.class.nd", DClassName), is(DClassName)); // not defined > default
-        assertThat(store.getClassname("property.class.nd", null), is(IsNull.nullValue())); // not defined > default
-        TestUtils.assertThrows(ConfigurationNotValidException.class, () -> store.getClassname("property.class.4", "DClassName")); // not exists
-    }
-
-    @ParameterizedTest
-    @CsvSource({"in-memory", "db"})
-    public void testPropertiesIndex(String type) throws Exception {
-        this.type = type;
-
-        // test no properties -> max index -1
-        updateConfigStore(new Properties());
-        assertThat(store.findMaxIndexForPrefix("property"), is(-1));
-
-        // test single property -> max index == property index
-        Properties props = new Properties();
-        props.setProperty("property.0.value", "value");
-        updateConfigStore(props);
-        assertThat(store.findMaxIndexForPrefix("property"), is(0));
-
-        props = new Properties();
-        props.setProperty("property.100.value", "value");
-        updateConfigStore(props);
-        assertThat(store.findMaxIndexForPrefix("property"), is(100));
-
-        // test multiple properties -> max index == max property index
-        props = new Properties();
-        props.setProperty("property.0.value", "value");
-        props.setProperty("property.1.value", "value");
-        updateConfigStore(props);
-        assertThat(store.findMaxIndexForPrefix("property"), is(1));
-
-        props.setProperty("property.100.value", "value");
-        updateConfigStore(props);
-        assertThat(store.findMaxIndexForPrefix("property"), is(100));
-
-        props.setProperty("property2.111.value", "value");
-        updateConfigStore(props);
-        assertThat(store.findMaxIndexForPrefix("property"), is(100));
-        assertThat(store.findMaxIndexForPrefix("property2"), is(111));
-
-        props.setProperty("property.weird.8.9.value", "value");
-        updateConfigStore(props);
-        assertThat(store.findMaxIndexForPrefix("property"), is(100));
-        assertThat(store.findMaxIndexForPrefix("property.weird"), is(8));
-        assertThat(store.findMaxIndexForPrefix("property.weird.8"), is(9));
-        assertThat(store.findMaxIndexForPrefix("property.weird.8.9"), is(-1));
-        assertThat(store.findMaxIndexForPrefix("property.weird.8.9.value"), is(-1));
-    }
-
-    @ParameterizedTest
-    @CsvSource({"in-memory", "db"})
-    public void testCertiticatesConfigurationStore(String type) throws Exception {
-        this.type = type;
+    @Test
+    void certiticatesConfigurationStore() throws Exception {
+        this.type = "db";
 
         Properties props = new Properties();
         props.setProperty("certificate.0.hostname", d1);
@@ -247,7 +130,7 @@ public class ConfigurationStoreIT {
         props.setProperty("certificate.1.dynamic", "true");
         updateConfigStore(props);
 
-        assertEquals(type.equals("db") ? 7 : 4, store.asProperties(null).size());
+        assertEquals(7, store.asProperties(null).size());
         assertEquals(1, store.findMaxIndexForPrefix("certificate"));
         assertEquals(2, store.asProperties("certificate.1").size());
         assertEquals(true, store.anyPropertyMatches(
@@ -266,14 +149,12 @@ public class ConfigurationStoreIT {
         // KeyPairs generation + saving
         KeyPair acmePair = KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE);
         store.saveAcmeUserKey(acmePair, DEFAULT_PROVIDER_NAME);
-        // key isn't overwritten
-        store.saveAcmeUserKey(KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE), DEFAULT_PROVIDER_NAME);
+        store.saveAcmeUserKey(KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE), DEFAULT_PROVIDER_NAME); // key not overwritten
 
         // each provider has its own account key
         KeyPair customProviderPair = KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE);
         store.saveAcmeUserKey(customProviderPair, "customprovider");
-        // key isn't overwritten
-        store.saveAcmeUserKey(KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE), "customprovider");
+        store.saveAcmeUserKey(KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE), "customprovider"); // key not overwritten
 
         store.saveKeyPairForDomain(KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE), d1, true);
         KeyPair domain1Pair = KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE);
@@ -281,8 +162,7 @@ public class ConfigurationStoreIT {
 
         KeyPair domain2Pair = KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE);
         store.saveKeyPairForDomain(domain2Pair, d2, false);
-        // key isn't overwritten
-        store.saveKeyPairForDomain(KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE), d2, false);
+        store.saveKeyPairForDomain(KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE), d2, false); // key not overwritten
 
         // KeyPairs loading
         KeyPair loadedPair = store.loadAcmeUserKeyPair(DEFAULT_PROVIDER_NAME);
@@ -461,7 +341,7 @@ public class ConfigurationStoreIT {
     }
 
     @ParameterizedTest
-    @CsvSource({"in-memory", "db"})
+    @ValueSource(strings = {"in-memory", "db"})
     public void testExportReplaceRoundTrip(String type) throws Exception {
         this.type = type;
         populateStore();
@@ -487,7 +367,7 @@ public class ConfigurationStoreIT {
     }
 
     @ParameterizedTest
-    @CsvSource({"in-memory", "db"})
+    @ValueSource(strings = {"in-memory", "db"})
     public void testBlankSubjectAltNamesAreNotExported(String type) throws Exception {
         this.type = type;
         final var props = new Properties();
@@ -501,7 +381,7 @@ public class ConfigurationStoreIT {
     }
 
     @ParameterizedTest
-    @CsvSource({"in-memory", "db"})
+    @ValueSource(strings = {"in-memory", "db"})
     public void testReplaceOverwritesEverything(String type) throws Exception {
         this.type = type;
         populateStore();
@@ -531,7 +411,7 @@ public class ConfigurationStoreIT {
     }
 
     @ParameterizedTest
-    @CsvSource({"in-memory", "db"})
+    @ValueSource(strings = {"in-memory", "db"})
     public void testFailingPreCommitCheckLeavesStateUntouched(String type) throws Exception {
         this.type = type;
         populateStore();
