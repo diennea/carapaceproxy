@@ -65,6 +65,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.bouncycastle.util.io.pem.PemObject;
 import org.bouncycastle.util.io.pem.PemWriter;
@@ -116,13 +117,12 @@ public class DynamicCertificatesManager implements Runnable {
     private volatile Map<String, CertificateData> certificates = new ConcurrentHashMap<>();
     private volatile Map<String, ACMEClient> acmeClients = Map.of();
     private Route53Client r53Client;
-    private String awsAccessKey;
-    private String awsSecretKey;
     private final Map<String, Integer> dnsChallengeReachabilityChecks = new ConcurrentHashMap<>();
     private volatile String lastServedDomain;
 
     private Set<String> domainsCheckerIPAddresses;
 
+    private final Supplier<ScheduledExecutorService> schedulerProvider;
     private ScheduledExecutorService scheduler;
     private ScheduledFuture<?> scheduledFuture;
     private volatile boolean started; // keep track of start() calling
@@ -136,7 +136,40 @@ public class DynamicCertificatesManager implements Runnable {
     private final HttpProxyServer server;
 
     public DynamicCertificatesManager(HttpProxyServer server) {
+        this(server, () -> Executors.newSingleThreadScheduledExecutor(
+                new ThreadFactoryBuilder().setNameFormat(THREAD_NAME).build()));
+    }
+
+    /**
+     * Builds a manager on a caller-supplied scheduler, so tests can substitute it without mocking
+     * {@link Executors} statically.
+     *
+     * @param server            the proxy server this manager serves certificates for
+     * @param schedulerProvider supplies the scheduler the periodic run is scheduled on
+     */
+    DynamicCertificatesManager(HttpProxyServer server, Supplier<ScheduledExecutorService> schedulerProvider) {
         this.server = server;
+        this.schedulerProvider = schedulerProvider;
+    }
+
+    /**
+     * Replaces the ACME clients that production builds from configuration, so tests can supply mocks.
+     * Call it after {@link #reloadConfiguration(RuntimeServerConfiguration)}, which rebuilds the map.
+     *
+     * @param acmeClients the clients to use, keyed by provider name
+     */
+    void setAcmeClients(Map<String, ACMEClient> acmeClients) {
+        this.acmeClients = Map.copyOf(acmeClients);
+    }
+
+    /**
+     * Sets the Route53 client, so tests can supply a mock without building a real one from credentials.
+     * With wildcard certificates, call it before {@link #reloadConfiguration(RuntimeServerConfiguration)}.
+     *
+     * @param r53Client the client to use for DNS challenges
+     */
+    void setRoute53Client(Route53Client r53Client) {
+        this.r53Client = r53Client;
     }
 
     public void setConfigurationStore(ConfigurationStore configStore) {
@@ -165,8 +198,6 @@ public class DynamicCertificatesManager implements Runnable {
     }
 
     public void initAWSClient(String awsAccessKey, String awsSecretKey) {
-        this.awsAccessKey = awsAccessKey;
-        this.awsSecretKey = awsSecretKey;
         if (r53Client != null) {
             r53Client.close();
             r53Client = null;
@@ -240,7 +271,7 @@ public class DynamicCertificatesManager implements Runnable {
      * @throws ConfigurationNotValidException if a dynamic wildcard certificate is configured without AWS credentials
      */
     public void checkWildcardCredentials(Map<String, SSLCertificateConfiguration> certificates) throws ConfigurationNotValidException {
-        if (awsAccessKey != null && awsSecretKey != null) {
+        if (r53Client != null) {
             return;
         }
         for (SSLCertificateConfiguration config : certificates.values()) {
@@ -259,7 +290,7 @@ public class DynamicCertificatesManager implements Runnable {
                 SSLCertificateConfiguration config = e.getValue();
                 if (config.isDynamic()) {
                     String domain = config.getId(); // hostname or *.hostname
-                    if (config.isWildcard() && (awsAccessKey == null || awsSecretKey == null)) {
+                    if (config.isWildcard() && r53Client == null) {
                         throw new ConfigurationNotValidException(
                                 "For ACME wildcards certificates AWS Route53 credentials has to be set"
                         );
@@ -310,7 +341,7 @@ public class DynamicCertificatesManager implements Runnable {
             return;
         }
         if (scheduler == null) {
-            scheduler = Executors.newSingleThreadScheduledExecutor(new ThreadFactoryBuilder().setNameFormat(THREAD_NAME).build());
+            scheduler = schedulerProvider.get();
         }
         LOG.info("Starting DynamicCertificatesManager, period: {} seconds{}", period, TESTING_MODE ? " (TESTING_MODE)" : "");
         scheduledFuture = scheduler.scheduleWithFixedDelay(this, 0, period, TimeUnit.SECONDS);
