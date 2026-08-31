@@ -31,9 +31,11 @@ import java.util.Properties;
 import org.carapaceproxy.configstore.PropertiesConfigurationStore;
 import org.carapaceproxy.server.config.ConfigurationNotValidException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Tests for the {@code acme.<n>.*} provider family and the {@code certificate.<n>.provider} property.
+ * Parsing and validation of the runtime configuration.
  */
 public class RuntimeServerConfigurationTest {
 
@@ -45,6 +47,15 @@ public class RuntimeServerConfigurationTest {
         final var config = new RuntimeServerConfiguration();
         config.configure(new PropertiesConfigurationStore(props));
         return config;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"BADPROTO", "HTTP3"})
+    public void rejectsUnsupportedListenerProtocol(String protocol) {
+        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+                "listener.0.port", "8080",
+                "listener.0.protocol", protocol));
+        assertThat(e.getMessage(), containsString("Invalid value '" + protocol + "' for listener.0.protocol, supported: HTTP11, H2, H2C"));
     }
 
     @Test
