@@ -132,6 +132,7 @@
         <libs.prometheus>0.16.0</libs.prometheus>
         <libs.micrometer>1.17.1</libs.micrometer>
         <libs.herddb>0.26.1</libs.herddb>
+        <libs.jsonpath>3.0.0</libs.jsonpath>
 
         <libs.commons.codec>1.17.1</libs.commons.codec>
         <libs.httpcore>4.4.16</libs.httpcore>
