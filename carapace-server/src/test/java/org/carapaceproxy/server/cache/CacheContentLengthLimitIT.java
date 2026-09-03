@@ -148,7 +148,11 @@ public class CacheContentLengthLimitIT {
                         + body + "\r\n"
                         + "0\r\n\r\n");
             }
-            assertThat(resp.getHeaderLines().stream().anyMatch(h -> h.contains("X-Cached"))).isEqualTo(cached);
+            if (cached) {
+                assertThat(resp.getHeaderLines()).anySatisfy(h -> assertThat(h).contains("X-Cached"));
+            } else {
+                assertThat(resp.getHeaderLines()).noneSatisfy(h -> assertThat(h).contains("X-Cached"));
+            }
 
             EndpointStats stats = server.getProxyRequestsManager().getEndpointStats(key);
             assertThat(stats).isNotNull();
