@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -99,10 +100,10 @@ public class ClusterConfigurationStoreIT {
 
     @Test
     public void testCustomTablespaceReplicaCount() throws Exception {
-        File zooKeeperDir = newFolder(tmpDir, "junit");
+        File zooKeeperDir = Files.createTempDirectory(tmpDir.toPath(), "junit").toFile();
         try (TestingServer zooKeeper = new TestingServer(TestUtils.getFreeNonEphemeralPort(), zooKeeperDir)) {
             // the peer stays on the default tablespace and provides the second bookie
-            File peerDir = newFolder(tmpDir, "junit");
+            File peerDir = Files.createTempDirectory(tmpDir.toPath(), "junit").toFile();
             peer = openStore(zooKeeper, new PropertiesConfigurationStore(nodeProperties()), peerDir);
 
             Properties props = nodeProperties();
@@ -110,7 +111,7 @@ public class ClusterConfigurationStoreIT {
             props.setProperty("replication.factor", REPLICATION_FACTOR + "");
             PropertiesConfigurationStore staticConfiguration = new PropertiesConfigurationStore(props);
 
-            File nodeDir = newFolder(tmpDir, "junit");
+            File nodeDir = Files.createTempDirectory(tmpDir.toPath(), "junit").toFile();
             store = openStore(zooKeeper, staticConfiguration, nodeDir);
             assertEquals(REPLICATION_FACTOR, expectedReplicaCount(zooKeeper, TABLESPACE));
 
@@ -178,14 +179,5 @@ public class ClusterConfigurationStoreIT {
                 return rs.getInt(1);
             }
         }
-    }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
     }
 }

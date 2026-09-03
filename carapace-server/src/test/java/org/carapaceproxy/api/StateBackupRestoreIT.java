@@ -45,9 +45,9 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.security.KeyPair;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
@@ -90,7 +90,7 @@ public class StateBackupRestoreIT extends UseAdminServer {
         final Properties configuration = new Properties(HTTP_ADMIN_SERVER_CONFIG);
         configuration.put("config.type", "database");
         configuration.put("db.jdbc.url", "jdbc:herddb:localhost");
-        configuration.put("db.server.base.dir", newFolder(tmpDir, "junit").getAbsolutePath());
+        configuration.put("db.server.base.dir", Files.createTempDirectory(tmpDir.toPath(), "junit").toFile().getAbsolutePath());
         return configuration;
     }
 
@@ -149,7 +149,7 @@ public class StateBackupRestoreIT extends UseAdminServer {
         // still waiting, no chain to write in the local store: the restore must not fail on it
         dynamic.put("certificate.11.hostname", WAITING_DOMAIN);
         dynamic.put("certificate.11.mode", "acme");
-        dynamic.put("dynamiccertificatesmanager.localcertificates.store.path", newFolder(tmpDir, "junit").getAbsolutePath());
+        dynamic.put("dynamiccertificatesmanager.localcertificates.store.path", Files.createTempDirectory(tmpDir.toPath(), "junit").toFile().getAbsolutePath());
         dynamic.put("listener.1.host", "localhost");
         dynamic.put("listener.1.port", String.valueOf(port));
         dynamic.put("listener.1.ssl", "true");
@@ -490,14 +490,5 @@ public class StateBackupRestoreIT extends UseAdminServer {
         try (RawHttpClient client = new RawHttpClient("localhost", port, true, DOMAIN)) {
             return ((X509Certificate) client.getServerCertificate()[0]).getSerialNumber();
         }
-    }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
     }
 }

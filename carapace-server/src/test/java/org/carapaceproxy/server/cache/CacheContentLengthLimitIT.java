@@ -32,6 +32,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import org.carapaceproxy.EndpointStats;
 import org.carapaceproxy.core.EndpointKey;
 import org.carapaceproxy.core.HttpProxyServer;
@@ -88,7 +89,7 @@ public class CacheContentLengthLimitIT {
 
         // No size checking
         {
-            try (HttpProxyServer server = HttpProxyServer.buildForTests("localhost", 0, mapper, newFolder(tmpDir, "junit"))) {
+            try (HttpProxyServer server = HttpProxyServer.buildForTests("localhost", 0, mapper, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
                 server.getCurrentConfiguration().setCacheMaxFileSize(0);
                 server.getCurrentConfiguration().setRequestCompressionEnabled(false);
                 server.getCache().reloadConfiguration(server.getCurrentConfiguration());
@@ -104,7 +105,7 @@ public class CacheContentLengthLimitIT {
 
         // Max size set to current content size
         {
-            try (HttpProxyServer server = HttpProxyServer.buildForTests("localhost", 0, mapper, newFolder(tmpDir, "junit"))) {
+            try (HttpProxyServer server = HttpProxyServer.buildForTests("localhost", 0, mapper, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
                 server.getCurrentConfiguration().setCacheMaxFileSize(body.length());
                 server.getCurrentConfiguration().setRequestCompressionEnabled(false);
                 server.getCache().reloadConfiguration(server.getCurrentConfiguration());
@@ -120,7 +121,7 @@ public class CacheContentLengthLimitIT {
 
         // Max size set to drop current content
         {
-            try (HttpProxyServer server = HttpProxyServer.buildForTests("localhost", 0, mapper, newFolder(tmpDir, "junit"))) {
+            try (HttpProxyServer server = HttpProxyServer.buildForTests("localhost", 0, mapper, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
                 server.getCurrentConfiguration().setCacheMaxFileSize(body.length() - 1);
                 server.getCurrentConfiguration().setRequestCompressionEnabled(false);
                 server.getCache().reloadConfiguration(server.getCurrentConfiguration());
@@ -158,14 +159,4 @@ public class CacheContentLengthLimitIT {
             assertThat(server.getCache().getCacheSize(), is(cacheSize));
         }
     }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
-    }
-
 }

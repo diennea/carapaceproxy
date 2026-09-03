@@ -16,7 +16,7 @@ import io.netty.handler.ssl.ApplicationProtocolNames;
 import io.netty.handler.ssl.SslContext;
 import io.netty.handler.ssl.SslContextBuilder;
 import java.io.File;
-import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -149,7 +149,7 @@ public class HttpProtocolAndSSLIT {
         final int carapaceProxyPort = TestUtils.getFreePort();
 
         final TestEndpointMapper endpointMapper = getMapper(scenario, backendPort);
-        try (final HttpProxyServer server = new HttpProxyServer(endpointMapper, newFolder(temporaryFolder, "junit"))) {
+        try (final HttpProxyServer server = new HttpProxyServer(endpointMapper, Files.createTempDirectory(temporaryFolder.toPath(), "junit").toFile())) {
             final NetworkListenerConfiguration listenerConfiguration;
             if (scenario.clientToProxyTls) {
                 final SSLCertificateConfiguration certificateConfiguration = new SSLCertificateConfiguration(
@@ -309,14 +309,5 @@ public class HttpProtocolAndSSLIT {
                     ? proxyProtocols.contains(HttpProtocol.H2)
                     : proxyProtocols.contains(HttpProtocol.H2C);
         }
-    }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
     }
 }

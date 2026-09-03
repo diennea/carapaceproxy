@@ -48,7 +48,6 @@ import static org.shredzone.acme4j.Status.VALID;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.io.File;
-import java.io.IOException;
 import java.io.StringWriter;
 import java.net.URI;
 import java.nio.file.Files;
@@ -123,7 +122,7 @@ public class CertificatesIT extends UseAdminServer {
         config = new Properties(HTTP_ADMIN_SERVER_CONFIG);
         config.put("config.type", "database");
         config.put("db.jdbc.url", "jdbc:herddb:localhost");
-        config.put("db.server.base.dir", newFolder(tmpDir, "junit").getAbsolutePath());
+        config.put("db.server.base.dir", Files.createTempDirectory(tmpDir.toPath(), "junit").toFile().getAbsolutePath());
         config.put("aws.accesskey", "accesskey");
         config.put("aws.secretkey", "secretkey");
         config.put("healthmanager.tolerant", "true");
@@ -713,7 +712,7 @@ public class CertificatesIT extends UseAdminServer {
         dcMan.setAcmeClients(Map.of(DEFAULT_PROVIDER_NAME, ac));
 
         // Renew
-        File certsDir = newFolder(tmpDir, "certs");
+        File certsDir = Files.createTempDirectory(tmpDir.toPath(), "certs").toFile();
         server.getCurrentConfiguration().setLocalCertificatesStorePath(certsDir.getAbsolutePath());
         server.getCurrentConfiguration().setLocalCertificatesStorePeersIds(Set.of("peerPippo")); // storing enabled on fake peer only
         dcMan.run();
@@ -1003,14 +1002,5 @@ public class CertificatesIT extends UseAdminServer {
                 .filter(entry -> entry.getValue().matches(hostname))
                 .map(entry -> Integer.parseInt(entry.getKey().split("\\.")[0]))
                 .collect(Collectors.toUnmodifiableSet());
-    }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
     }
 }

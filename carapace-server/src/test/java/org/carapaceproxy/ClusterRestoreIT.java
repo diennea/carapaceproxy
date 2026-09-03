@@ -29,7 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Arrays;
@@ -114,7 +113,7 @@ public class ClusterRestoreIT {
 
     @Test
     public void testPeerReloadsTheRestoredState() throws Exception {
-        zooKeeper = new TestingServer(TestUtils.getFreeNonEphemeralPort(), newFolder(tmpDir, "junit"));
+        zooKeeper = new TestingServer(TestUtils.getFreeNonEphemeralPort(), Files.createTempDirectory(tmpDir.toPath(), "junit").toFile());
         final int port = TestUtils.getFreeNonEphemeralPort();
         node1 = startNode("node1", Files.createDirectory(tmpDir.toPath().resolve("node1")).toFile(), 0);
         // both nodes on this host: the peer listens on another port
@@ -131,7 +130,7 @@ public class ClusterRestoreIT {
 
     @Test
     public void testRestoreRefusedWhenThePeersCannotBeRead() throws Exception {
-        zooKeeper = new TestingServer(TestUtils.getFreeNonEphemeralPort(), newFolder(tmpDir, "junit"));
+        zooKeeper = new TestingServer(TestUtils.getFreeNonEphemeralPort(), Files.createTempDirectory(tmpDir.toPath(), "junit").toFile());
         node1 = startNode("node1", Files.createDirectory(tmpDir.toPath().resolve("node1")).toFile(), 0);
         final StoreSnapshot archive = withConfig(node1.backupState(), "healthmanager.period", "25");
         final int period = node1.getBackendHealthManager().getPeriod();
@@ -253,14 +252,5 @@ public class ClusterRestoreIT {
         return Thread.getAllStackTraces().entrySet().stream()
                 .filter(e -> e.getKey().getName().equals("restore-reload") && e.getKey().getState() == Thread.State.WAITING)
                 .anyMatch(e -> Arrays.stream(e.getValue()).anyMatch(f -> f.getMethodName().equals("reloadRestoredState")));
-    }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
     }
 }

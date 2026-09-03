@@ -37,6 +37,7 @@ import ch.qos.logback.core.read.ListAppender;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
 import java.security.KeyPair;
 import java.util.Collections;
 import java.util.HashMap;
@@ -512,7 +513,7 @@ public class ConfigurationStoreIT {
         if (type.equals("db")) {
             Properties props = new Properties();
             props.put("db.jdbc.url", "jdbc:herddb:localhost");
-            return new HerdDBConfigurationStore(new PropertiesConfigurationStore(props), false, null, newFolder(tmpDir, "junit"), NullStatsLogger.INSTANCE);
+            return new HerdDBConfigurationStore(new PropertiesConfigurationStore(props), false, null, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile(), NullStatsLogger.INSTANCE);
         }
         return new PropertiesConfigurationStore(new Properties());
     }
@@ -576,14 +577,5 @@ public class ConfigurationStoreIT {
         } finally {
             logger.detachAppender(logAppender);
         }
-    }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
     }
 }

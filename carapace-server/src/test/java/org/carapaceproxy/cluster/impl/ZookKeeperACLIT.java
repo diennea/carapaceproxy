@@ -21,6 +21,7 @@ package org.carapaceproxy.cluster.impl;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -84,7 +85,7 @@ public class ZookKeeperACLIT {
         Map<String, Object> customProperties = new HashMap<>();
         customProperties.put("authProvider.1", "org.apache.zookeeper.server.auth.SASLAuthenticationProvider");
         InstanceSpec def = InstanceSpec.newInstanceSpec();
-        InstanceSpec ss = new InstanceSpec(newFolder(folder, "junit"), def.getPort(), def.getElectionPort(),
+        InstanceSpec ss = new InstanceSpec(Files.createTempDirectory(folder.toPath(), "junit").toFile(), def.getPort(), def.getElectionPort(),
                 def.getQuorumPort(), false /*deleteDataDirectoryOnClose*/, def.getServerId(),
                 def.getTickTime(), def.getMaxClientCnxns(), customProperties, def.getHostname());
 
@@ -188,14 +189,5 @@ public class ZookKeeperACLIT {
 
             }
         }
-    }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
     }
 }

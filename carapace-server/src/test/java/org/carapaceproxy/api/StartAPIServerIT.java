@@ -319,7 +319,7 @@ public class StartAPIServerIT extends UseAdminServer {
         properties.put("certificate.3.mode", "acme");
 
         // local certificate storing
-        File nowrite = newFolder(tmpDir, "nowrite");
+        File nowrite = Files.createTempDirectory(tmpDir.toPath(), "nowrite").toFile();
         nowrite.setWritable(false);
         properties.put("dynamiccertificatesmanager.localcertificates.store.path", nowrite.getAbsolutePath());
         assertThrows(Exception.class, () -> startServer(properties));
@@ -691,14 +691,4 @@ public class StartAPIServerIT extends UseAdminServer {
         result.createNewFile();
         return result;
     }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
-    }
-
 }

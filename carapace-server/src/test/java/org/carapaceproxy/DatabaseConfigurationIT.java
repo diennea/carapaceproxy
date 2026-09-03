@@ -26,7 +26,7 @@ import static org.hamcrest.CoreMatchers.instanceOf;
 import static org.hamcrest.MatcherAssert.assertThat;
 
 import java.io.File;
-import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Properties;
 import org.carapaceproxy.configstore.HerdDBConfigurationStore;
 import org.carapaceproxy.configstore.PropertiesConfigurationStore;
@@ -49,13 +49,13 @@ public class DatabaseConfigurationIT {
     @Test
     public void testBootWithDatabaseStore() throws Exception {
 
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"))) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
 
             Properties configuration = new Properties();
 
             configuration.put("config.type", "database");
             configuration.put("db.jdbc.url", "jdbc:herddb:localhost");
-            configuration.put("db.server.base.dir", newFolder(tmpDir, "junit").getAbsolutePath());
+            configuration.put("db.server.base.dir", Files.createTempDirectory(tmpDir.toPath(), "junit").toFile().getAbsolutePath());
             server.configureAtBoot(new PropertiesConfigurationStore(configuration));
 
             server.start();
@@ -73,10 +73,10 @@ public class DatabaseConfigurationIT {
     @Test
     void filtersConfigurationSurvivesReboot() throws Exception {
         // A single, shared HerdDB data dir reused across every reboot, so configuration persists.
-        final String dbDir = newFolder(tmpDir, "herddb").getAbsolutePath();
+        final String dbDir = Files.createTempDirectory(tmpDir.toPath(), "herddb").toFile().getAbsolutePath();
 
         // Boot #1: add filters through the HerdDB-backed dynamic store.
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"))) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
             server.configureAtBoot(new PropertiesConfigurationStore(dbBootConfig(dbDir)));
             server.start();
             assertInstanceOf(HerdDBConfigurationStore.class, server.getDynamicConfigurationStore());
@@ -95,7 +95,7 @@ public class DatabaseConfigurationIT {
         }
 
         // Boot #2: the two filters must have persisted; then reduce to a single filter.
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"))) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
             server.configureAtBoot(new PropertiesConfigurationStore(dbBootConfig(dbDir)));
             assertEquals(2, server.getFilters().size());
             assertInstanceOf(XForwardedForRequestFilter.class, server.getFilters().get(0));
@@ -110,7 +110,7 @@ public class DatabaseConfigurationIT {
         }
 
         // Boot #3: the single remaining filter must have persisted.
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"))) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
             server.configureAtBoot(new PropertiesConfigurationStore(dbBootConfig(dbDir)));
             assertEquals(1, server.getFilters().size());
             assertInstanceOf(RegexpMapUserIdFilter.class, server.getFilters().get(0));
@@ -132,14 +132,4 @@ public class DatabaseConfigurationIT {
         }
         return c;
     }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
-    }
-
 }

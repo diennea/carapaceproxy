@@ -45,6 +45,7 @@ import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -99,7 +100,7 @@ public class ApplyConfigurationIT {
 
     @Test
     public void testChangeListenersConfig() throws Exception {
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"));) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile());) {
             server.configureAtBoot(new PropertiesConfigurationStore(propsWithMapper(Map.of(
                     "aws.accesskey", "accesskey",
                     "aws.secretkey", "secretkey"
@@ -199,7 +200,7 @@ public class ApplyConfigurationIT {
 
     @Test
     public void testReloadMapper() throws Exception {
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"));) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile());) {
             server.configureAtBoot(new PropertiesConfigurationStore(new Properties()));
             server.start();
 
@@ -269,7 +270,7 @@ public class ApplyConfigurationIT {
     public void testUserRealm() throws Exception {
 
         // no realm configured: the admin API is disabled here, so the server boots without one
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"))) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
             server.configureAtBoot(new PropertiesConfigurationStore(new Properties()));
             server.start();
 
@@ -277,13 +278,13 @@ public class ApplyConfigurationIT {
         }
 
         // no realm configured while the admin API is enabled: the server refuses to boot
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"))) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
             assertThrows(ConfigurationNotValidException.class, () -> server.configureAtBoot(
                     new PropertiesConfigurationStore(props("http.admin.enabled", "true"))));
         }
 
         // SimpleUserRealm: the development stub, which has to be asked for explicitly
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"))) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
             server.configureAtBoot(new PropertiesConfigurationStore(
                     props("userrealm.class", SimpleUserRealm.class.getName())));
             server.start();
@@ -301,7 +302,7 @@ public class ApplyConfigurationIT {
         }
 
         // TestUserRealm
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"))) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
             server.configureAtBoot(new PropertiesConfigurationStore(props(Map.of(
                     "userrealm.class", "org.carapaceproxy.utils.TestUserRealm",
                     "user.test1", "pass1",
@@ -335,7 +336,7 @@ public class ApplyConfigurationIT {
     @SuppressWarnings("deprecation")
     @Test
     public void testChangeFiltersConfiguration() throws Exception {
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"));) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile());) {
             server.configureAtBoot(new PropertiesConfigurationStore(props("filter.1.type", "add-x-forwarded-for")));
             server.start();
             assertThat(server.getFilters(), hasSize(1));
@@ -364,7 +365,7 @@ public class ApplyConfigurationIT {
 
     @Test
     public void testChangeBackendHealthManagerConfiguration() throws Exception {
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"));) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile());) {
             server.configureAtBoot(new PropertiesConfigurationStore(props("healthmanager.connecttimeout", "9479")));
             server.start();
             assertEquals(9479, server.getBackendHealthManager().getConnectTimeout());
@@ -377,7 +378,7 @@ public class ApplyConfigurationIT {
 
     @Test
     public void testWritesRefusedWhileRestoreRuns() throws Exception {
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"))) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
             Properties configuration = new Properties();
             configuration.put("mapper.class", StaticEndpointMapper.class.getName());
             server.configureAtBoot(new PropertiesConfigurationStore(configuration));
@@ -403,7 +404,7 @@ public class ApplyConfigurationIT {
     public void testCertificateRollbackSkippedWhenRestoreStarts() throws Exception {
         final AtomicBoolean armed = new AtomicBoolean();
         final AtomicReference<GroupMembershipHandler.RestoreSignal> signal = new AtomicReference<>();
-        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, newFolder(tmpDir, "junit"))) {
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, Files.createTempDirectory(tmpDir.toPath(), "junit").toFile())) {
             Properties configuration = new Properties();
             configuration.put("mapper.class", StaticEndpointMapper.class.getName());
             server.configureAtBoot(new PropertiesConfigurationStore(configuration) {
@@ -504,14 +505,5 @@ public class ApplyConfigurationIT {
         public StaticEndpointMapper() {
             super("localhost", wireMockRule.getPort());
         }
-    }
-
-    private static File newFolder(File root, String... subDirs) throws IOException {
-        String subFolder = String.join("/", subDirs) + "-" + System.nanoTime();
-        File result = new File(root, subFolder);
-        if (!result.mkdirs()) {
-            throw new IOException("Couldn't create folders " + root);
-        }
-        return result;
     }
 }
