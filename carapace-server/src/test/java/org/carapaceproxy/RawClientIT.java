@@ -75,6 +75,7 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.lang.reflect.Method;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -163,7 +164,7 @@ public class RawClientIT {
                 assertThatThrownBy(() -> {
                     String s2 = client.executeRequest("GET /index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").getBodyString();
                     System.out.println("response2: " + s2);
-                }).isInstanceOf(IOException.class);
+                }).isInstanceOf(IOException.class).isNotInstanceOf(SocketTimeoutException.class); // a timeout would mean the connection is still open
 
             }
 

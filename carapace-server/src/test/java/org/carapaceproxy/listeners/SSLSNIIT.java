@@ -241,6 +241,7 @@ public class SSLSNIIT {
                 server.addListener(new NetworkListenerConfiguration(nonLocalhost, 0, true, null, nonLocalhost, Set.of("TLSvWRONG"),
                         128, true, 300, 60, 8, 1000, DEFAULT_FORWARDED_STRATEGY, Set.of(), Set.of(HTTP11), new DefaultChannelGroup(new DefaultEventExecutor())));
             }
-        });
+        })
+                .withMessageContaining("Unsupported SSL Protocols [TLSvWRONG]");
     }
 }

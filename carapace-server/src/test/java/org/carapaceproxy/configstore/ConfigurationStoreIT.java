@@ -314,7 +314,8 @@ public class ConfigurationStoreIT {
         props.setProperty("db.tablespace", "carapace test");
         PropertiesConfigurationStore staticConfiguration = new PropertiesConfigurationStore(props);
 
-        assertThatExceptionOfType(ConfigurationStoreException.class).isThrownBy(() -> openStore(staticConfiguration));
+        assertThatExceptionOfType(ConfigurationStoreException.class).isThrownBy(() -> openStore(staticConfiguration))
+                .withMessageContaining("Invalid db.tablespace \"carapace test\"");
     }
 
     @Test

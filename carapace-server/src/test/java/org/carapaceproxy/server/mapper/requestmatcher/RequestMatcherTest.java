@@ -160,37 +160,38 @@ class RequestMatcherTest {
         {
             RequestMatcher matcher = new RequestMatchParser("request.notex ~\".*test.*\"").parse();
             assertThat(matcher.getDescription()).isEqualTo("request.notex ~ \".*test.*\"");
-            assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(() -> matcher.matches(request));
+            assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(() -> matcher.matches(request))
+                    .withMessageContaining("Property name request.notex does not exists.");
         }
         // Broken one: invalid regexp syntax
         assertThatExceptionOfType(TokenMgrError.class).isThrownBy(() -> {
             RequestMatcher matcher = new RequestMatchParser("request.uri ~'.*test.*'").parse();
             matcher.matches(request);
-        });
+        }).withMessageContaining("Lexical error at line 1, column 14");
         assertThatExceptionOfType(TokenMgrError.class).isThrownBy(() -> {
             RequestMatcher matcher = new RequestMatchParser("request.uri '.*test.*'").parse();
             matcher.matches(request);
-        });
+        }).withMessageContaining("Lexical error at line 1, column 13");
 
         // Broken ones: all not alone
         assertThatExceptionOfType(ParseException.class).isThrownBy(() -> {
             RequestMatcher matcher = new RequestMatchParser("all request.uri ~\".*test.*\"").parse();
-        });
+        }).withMessageContaining("at line 1, column 5");
         assertThatExceptionOfType(ParseException.class).isThrownBy(() -> {
             RequestMatcher matcher = new RequestMatchParser("all request.uri").parse();
-        });
+        }).withMessageContaining("at line 1, column 5");
         assertThatExceptionOfType(ParseException.class).isThrownBy(() -> {
             RequestMatcher matcher = new RequestMatchParser("all secure").parse();
-        });
+        }).withMessageContaining("at line 1, column 5");
         assertThatExceptionOfType(ParseException.class).isThrownBy(() -> {
             RequestMatcher matcher = new RequestMatchParser("all not secure").parse();
-        });
+        }).withMessageContaining("at line 1, column 5");
         assertThatExceptionOfType(ParseException.class).isThrownBy(() -> {
             RequestMatcher matcher = new RequestMatchParser("not secure or all").parse();
-        });
+        }).withMessageContaining("at line 1, column 15");
         assertThatExceptionOfType(ParseException.class).isThrownBy(() -> {
             RequestMatcher matcher = new RequestMatchParser("request.uri ~\".*test.*\" and all").parse();
-        });
+        }).withMessageContaining("at line 1, column 29");
 
         // Fist one condition considered
         {
