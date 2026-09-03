@@ -24,7 +24,7 @@ class XTlsProtocolFilterIT extends AbstractXTlsFilterTest {
                 .willReturn(aResponse().withStatus(200).withBody("it <b>absent</b> !!")));
     }
 
-    @ParameterizedTest
+    @ParameterizedTest(name = "http1={0}")
     @ValueSource(booleans = {true, false})
     void httpsWithFilter(boolean http1) throws Exception {
         WireMockServer wireMockRule = newWireMock(http1);
@@ -41,7 +41,7 @@ class XTlsProtocolFilterIT extends AbstractXTlsFilterTest {
         }
     }
 
-    @ParameterizedTest
+    @ParameterizedTest(name = "http1={0}")
     @ValueSource(booleans = {true, false})
     void httpsWithoutFilter(boolean http1) throws Exception {
         WireMockServer wireMockRule = newWireMock(http1);
@@ -58,7 +58,7 @@ class XTlsProtocolFilterIT extends AbstractXTlsFilterTest {
     }
 
     // No filter over plaintext: runs here once for both X-TLS filters. The filters' own plaintext behaviour is unit-tested.
-    @ParameterizedTest
+    @ParameterizedTest(name = "http1={0}")
     @ValueSource(booleans = {true, false})
     void httpWithoutFilter(boolean http1) throws Exception {
         WireMockServer wireMockRule = newWireMock(http1);

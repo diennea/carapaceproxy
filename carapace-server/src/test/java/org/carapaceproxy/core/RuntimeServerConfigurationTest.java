@@ -240,14 +240,13 @@ class RuntimeServerConfigurationTest {
         )).withMessageContaining("Invalid value 'not a valid url' for acme.1.url");
     }
 
-    @Test
-    void acmeProviderUnsupportedUrlScheme() {
-        for (final var url : new String[]{"ftp://acme.example.com/directory", "http://acme.example.com/directory"}) {
-            assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
-                    "acme.1.name", "digicert",
-                    "acme.1.url", url
-            )).withMessageContaining("for acme.1.url: scheme must be https or acme");
-        }
+    @ParameterizedTest
+    @ValueSource(strings = {"ftp://acme.example.com/directory", "http://acme.example.com/directory"})
+    void acmeProviderUnsupportedUrlScheme(String url) {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
+                "acme.1.name", "digicert",
+                "acme.1.url", url
+        )).withMessageContaining("for acme.1.url: scheme must be https or acme");
     }
 
     @Test
