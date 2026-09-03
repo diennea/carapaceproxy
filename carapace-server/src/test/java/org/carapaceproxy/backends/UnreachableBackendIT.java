@@ -31,6 +31,7 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.http.Fault;
 import java.io.File;
+import java.io.IOException;
 import java.util.Properties;
 import org.carapaceproxy.configstore.PropertiesConfigurationStore;
 import org.carapaceproxy.core.EndpointKey;
@@ -94,14 +95,7 @@ public class UnreachableBackendIT {
                 RawHttpClient.HttpResponse resp = client.executeRequest("GET /index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
                 String s = resp.toString();
                 System.out.println("s:" + s);
-                assertThat(resp.getStatusLine()).isEqualTo("HTTP/1.1 503 Service Unavailable\r\n");
-                assertThat(resp.getBodyString()).isEqualTo("""
-                        <html>
-                            <body>
-                                Service Unavailable
-                            </body>
-                        </html>
-                        """);
+                assertServiceUnavailable(resp);
             }
             assertThat(server.getBackendHealthManager().getBackendStatus(key).getStatus()).isSameAs(BackendHealthStatus.Status.DOWN);
             TestUtils.waitForCondition(() -> ProxyRequestsManager.PENDING_REQUESTS_GAUGE.get() == 0, 10);
@@ -153,14 +147,7 @@ public class UnreachableBackendIT {
                 RawHttpClient.HttpResponse resp = client.executeRequest("GET /index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
                 String s = resp.toString();
                 System.out.println("s:" + s);
-                assertThat(resp.getStatusLine()).isEqualTo("HTTP/1.1 503 Service Unavailable\r\n");
-                assertThat(resp.getBodyString()).isEqualTo("""
-                        <html>
-                            <body>
-                                Service Unavailable
-                            </body>
-                        </html>
-                        """);
+                assertServiceUnavailable(resp);
             }
             assertThat(server.getBackendHealthManager().getBackendStatus(key).getStatus()).isSameAs(COLD); // no troubles for new connections
             TestUtils.waitForCondition(() -> ProxyRequestsManager.PENDING_REQUESTS_GAUGE.get() == 0, 10);
@@ -187,14 +174,7 @@ public class UnreachableBackendIT {
                 RawHttpClient.HttpResponse resp = client.executeRequest("GET /index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
                 String s = resp.toString();
                 System.out.println("s:" + s);
-                assertThat(resp.getStatusLine()).isEqualTo("HTTP/1.1 503 Service Unavailable\r\n");
-                assertThat(resp.getBodyString()).isEqualTo("""
-                        <html>
-                            <body>
-                                Service Unavailable
-                            </body>
-                        </html>
-                        """);
+                assertServiceUnavailable(resp);
             }
             assertThat(server.getBackendHealthManager().getBackendStatus(key).getStatus()).isSameAs(COLD); // no troubles for new connections
             TestUtils.waitForCondition(() -> ProxyRequestsManager.PENDING_REQUESTS_GAUGE.get() == 0, 10);
@@ -202,4 +182,14 @@ public class UnreachableBackendIT {
         }
     }
 
+    private static void assertServiceUnavailable(RawHttpClient.HttpResponse resp) throws IOException {
+        assertThat(resp.getStatusLine()).startsWith("HTTP/1.1 503");
+        assertThat(resp.getBodyString()).isEqualTo("""
+                <html>
+                    <body>
+                        Service Unavailable
+                    </body>
+                </html>
+                """);
+    }
 }

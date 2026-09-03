@@ -110,18 +110,18 @@ public class SSLSNIIT {
                 new SSLCertificateConfiguration("www.example.com", Set.of("EXAMPLE.com"), "www.p12", "", STATIC))) {
             final int port = server.getLocalPort();
 
-            assertThat(servedCertificate(port, "shop.example.com")).isEqualTo(apex);
-            assertThat(servedCertificate(port, "foo.api.example.com")).isEqualTo(apex);
+            assertServedCertificate(port, "shop.example.com", apex);
+            assertServedCertificate(port, "foo.api.example.com", apex);
             // SANs match whatever the case
-            assertThat(servedCertificate(port, "mail.example.net")).isEqualTo(apex);
+            assertServedCertificate(port, "mail.example.net", apex);
             // a wildcard covers a single label
-            assertThat(servedCertificate(port, "x.foo.api.example.com")).isEqualTo(fallback);
+            assertServedCertificate(port, "x.foo.api.example.com", fallback);
             // a SAN its certificate does not cover keeps the default
-            assertThat(servedCertificate(port, "stale.example.org")).isEqualTo(fallback);
+            assertServedCertificate(port, "stale.example.org", fallback);
             // a certificate id wins over another certificate's SAN, whatever the case
-            assertThat(servedCertificate(port, "www.example.com")).isEqualTo(www);
-            assertThat(servedCertificate(port, "example.com")).isEqualTo(apex);
-            assertThat(servedCertificate(port, NO_SNI)).isEqualTo(fallback);
+            assertServedCertificate(port, "www.example.com", www);
+            assertServedCertificate(port, "example.com", apex);
+            assertServedCertificate(port, NO_SNI, fallback);
         }
     }
 
@@ -135,7 +135,7 @@ public class SSLSNIIT {
         try (HttpProxyServer server = startSslServer(
                 new SSLCertificateConfiguration("*bad.example.com", null, "bad.p12", "", STATIC),
                 new SSLCertificateConfiguration("ok.example.com", Set.of(""), "ok.p12", "", STATIC))) {
-            assertThat(servedCertificate(server.getLocalPort(), "ok.example.com")).isEqualTo(certificate);
+            assertServedCertificate(server.getLocalPort(), "ok.example.com", certificate);
         }
     }
 
@@ -164,6 +164,10 @@ public class SSLSNIIT {
         final Certificate[] chain = CertificatesTestUtils.generateSampleChain(keyPair, false, dnsNames);
         Files.write(tmpDir.toPath().resolve(fileName), CertificatesUtils.createKeystore(chain, keyPair.getPrivate()));
         return chain[0];
+    }
+
+    private static void assertServedCertificate(final int port, final String sniHostname, final Certificate expected) throws Exception {
+        assertThat(servedCertificate(port, sniHostname)).as("certificate served for SNI %s", sniHostname).isEqualTo(expected);
     }
 
     private static Certificate servedCertificate(final int port, final String sniHostname) throws Exception {
