@@ -18,6 +18,8 @@ import org.carapaceproxy.server.config.NetworkListenerConfiguration;
 import org.carapaceproxy.server.mapper.StandardEndpointMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class ListenerConfigurationIT {
 
@@ -96,42 +98,28 @@ public class ListenerConfigurationIT {
                 assertThat(listeners.get(listenerKey).getConfig().keepAliveCount()).isEqualTo(2);
                 assertThat(listeners.get(listenerKey).getConfig().maxKeepAliveRequests()).isEqualTo(2);
             }
+        }
+    }
 
-            //negative maxkeepAliverequests
-            // value accepted -1, 1, >0
-            {
-                try {
-                    Properties configuration = new Properties();
-                    configuration.put("listener.1.host", "localhost");
-                    configuration.put("listener.1.port", "8080");
-                    configuration.put("listener.1.keepalive", "true");
-                    configuration.put("listener.1.maxkeepaliverequests", "-10"); // negative value not valid
-                    configuration.put("listener.1.enabled", "true");
+    @ParameterizedTest
+    @ValueSource(strings = {"-10", "0"})
+    void listenerStaysDownOnInvalidMaxKeepAliveRequests(String maxKeepAliveRequests) throws Exception {
+        final EndpointKey listenerKey = new EndpointKey("localhost", 8080);
+        try (HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, tmpDir)) {
+            Properties configuration = new Properties();
+            configuration.put("listener.1.host", "localhost");
+            configuration.put("listener.1.port", "8080");
+            configuration.put("listener.1.enabled", "true");
+            server.configureAtBoot(new PropertiesConfigurationStore(configuration));
+            server.start();
+            assertThat(server.getListeners().getListeningChannels()).containsKey(listenerKey);
 
-                    reloadConfiguration(configuration, server);
-
-                } catch (IllegalArgumentException e) {
-                    assertThat(e.getMessage()).contains("maxKeepAliveRequests must be positive or -1");
-                }
-            }
-
-            // maxkeepAliverequests = 0
-            // value accepted -1, 1, >0
-            {
-                try {
-                    Properties configuration = new Properties();
-                    configuration.put("listener.1.host", "localhost");
-                    configuration.put("listener.1.port", "8080");
-                    configuration.put("listener.1.keepalive", "true");
-                    configuration.put("listener.1.maxkeepaliverequests", "0"); //0 is not valid
-                    configuration.put("listener.1.enabled", "true");
-
-                    reloadConfiguration(configuration, server);
-
-                } catch (IllegalArgumentException e) {
-                    assertThat(e.getMessage()).contains("maxKeepAliveRequests must be positive or -1");
-                }
-            }
+            // the error is only logged, so the reload succeeds without this listener
+            Properties invalid = new Properties();
+            invalid.putAll(configuration);
+            invalid.put("listener.1.maxkeepaliverequests", maxKeepAliveRequests);
+            reloadConfiguration(invalid, server);
+            assertThat(server.getListeners().getListeningChannels()).doesNotContainKey(listenerKey);
         }
     }
 

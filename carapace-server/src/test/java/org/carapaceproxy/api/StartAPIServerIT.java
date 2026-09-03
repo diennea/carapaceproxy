@@ -595,15 +595,12 @@ public class StartAPIServerIT extends UseAdminServer {
             assertThat(json).contains("https.admin.sslcertfile=" + certificate);
         }
 
-        IOException exc = null;
+        // plain HTTP to the HTTPS port
         try (RawHttpClient client = new RawHttpClient("localhost", 8762, false)) {
-            client.get("/api/config", credentials);
-        } catch (IOException ex) {
-            exc = ex;
+            assertThatThrownBy(() -> client.get("/api/config", credentials))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("bad response, does not start with HTTP/1.1");
         }
-
-        assertThat(exc).isNotNull();
-        assertThat(exc.getMessage()).contains("bad response, does not start with HTTP/1.1");
     }
 
     @Test
