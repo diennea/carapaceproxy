@@ -32,9 +32,11 @@ import javax.security.auth.login.Configuration;
 import org.apache.curator.test.InstanceSpec;
 import org.apache.curator.test.TestingServer;
 import org.carapaceproxy.cluster.GroupMembershipHandler;
-import org.carapaceproxy.utils.TestUtils;
 
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -106,8 +108,8 @@ public class ZookKeeperACLIT {
                 peer2.watchEvent("foo", new GroupMembershipHandler.EventCallback() {
                     @Override
                     public void eventFired(String eventId, Map<String, Object> data) {
-                        eventFired2.incrementAndGet();
                         dataRes2.putAll(data);
+                        eventFired2.incrementAndGet();
                     }
 
                     @Override
@@ -117,14 +119,12 @@ public class ZookKeeperACLIT {
                 });
 
                 peer1.fireEvent("foo", null);
-                TestUtils.waitForCondition(() -> eventFired2.get() >= 1, 100);
-                assertThat(eventFired2.get()).isGreaterThanOrEqualTo(1);
+                await().atMost(100, SECONDS).untilAsserted(() -> assertThat(eventFired2.get()).isGreaterThanOrEqualTo(1));
                 assertThat(dataRes2).isEmpty();
                 eventFired2.set(0);
 
                 peer1.fireEvent("foo", Map.of("data", "mydata"));
-                TestUtils.waitForCondition(() -> eventFired2.get() >= 1, 100);
-                assertThat(eventFired2.get()).isGreaterThanOrEqualTo(1);
+                await().atMost(100, SECONDS).untilAsserted(() -> assertThat(eventFired2.get()).isGreaterThanOrEqualTo(1));
                 assertThat(dataRes2).containsEntry("data", "mydata");
                 eventFired2.set(0);
                 dataRes2.clear();
@@ -138,8 +138,8 @@ public class ZookKeeperACLIT {
                     peer3.watchEvent("foo", new GroupMembershipHandler.EventCallback() {
                         @Override
                         public void eventFired(String eventId, Map<String, Object> data) {
-                            eventFired3.incrementAndGet();
                             dataRes3.putAll(data);
+                            eventFired3.incrementAndGet();
                         }
 
                         @Override
@@ -149,39 +149,32 @@ public class ZookKeeperACLIT {
                     });
 
                     peer1.fireEvent("foo", null);
-                    TestUtils.waitForCondition(() -> (eventFired2.get() >= 1
-                                && eventFired3.get() >= 1), 100);
-                    assertThat(eventFired2.get()).isGreaterThanOrEqualTo(1);
+                    await().atMost(100, SECONDS).untilAsserted(() -> {
+                        assertThat(eventFired2.get()).isGreaterThanOrEqualTo(1);
+                        assertThat(eventFired3.get()).isGreaterThanOrEqualTo(1);
+                    });
                     assertThat(dataRes2).isEmpty();
                     eventFired2.set(0);
-                    assertThat(eventFired3.get()).isGreaterThanOrEqualTo(1);
                     assertThat(dataRes3).isEmpty();
                     eventFired3.set(0);
 
                     peer1.fireEvent("foo", Map.of("data", "mydata"));
-                    TestUtils.waitForCondition(() -> (eventFired2.get() >= 1
-                                && eventFired3.get() >= 1), 100);
-                    assertThat(eventFired2.get()).isGreaterThanOrEqualTo(1);
+                    await().atMost(100, SECONDS).untilAsserted(() -> {
+                        assertThat(eventFired2.get()).isGreaterThanOrEqualTo(1);
+                        assertThat(eventFired3.get()).isGreaterThanOrEqualTo(1);
+                    });
                     assertThat(dataRes2).containsEntry("data", "mydata");
                     eventFired2.set(0);
                     dataRes2.clear();
-                    assertThat(eventFired3.get()).isGreaterThanOrEqualTo(1);
                     assertThat(dataRes3).containsEntry("data", "mydata");
                     eventFired3.set(0);
                     dataRes3.clear();
 
                     peer3.fireEvent("foo", Map.of("data", "mydata"));
-                    for (int i = 0; i < 10; i++) {
-                        if (eventFired2.get() >= 1
-                                && eventFired3.get() >= 1) {
-                            break;
-                        }
-                        Thread.sleep(100);
-                    }
-                    assertThat(eventFired2.get()).isGreaterThan(0);
+                    await().atMost(100, SECONDS).untilAsserted(() -> assertThat(eventFired2.get()).isGreaterThanOrEqualTo(1));
                     assertThat(dataRes2).containsEntry("data", "mydata");
                     // self events are not fired
-                    assertThat(eventFired3.get()).isZero();
+                    await().during(500, MILLISECONDS).untilAsserted(() -> assertThat(eventFired3.get()).isZero());
                     assertThat(dataRes3).isEmpty();
                 }
 
