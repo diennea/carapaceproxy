@@ -174,34 +174,91 @@ public class ProxyRequest implements MatchingContext {
      * @return the uri path (starting from /) + query params
      */
     public String getUri() {
-        if (uri != null) {
-            return uri;
+        if (uri == null) {
+            uri = pathAndQuery(request.uri());
         }
-
-        uri = request.uri();
-
-        String schemePrefix = request.scheme() + "://";
-        // uri in the form of scheme://domain:port/
-        // > we need to avoid open-proxy vulnerability
-        if (uri.startsWith(schemePrefix)) {
-            uri = uri.substring(schemePrefix.length());
-        }
-        String fullPath = request.fullPath();
-        if (StringUtils.isBlank(fullPath)) {
-            int queryStringPos = uri.indexOf("?");
-            if (queryStringPos >= 0) {
-                uri = "/" + uri.substring(queryStringPos);
-            } else {
-                uri = "/";
-            }
-        } else {
-            int pos = uri.indexOf(fullPath);
-            if (pos > 0) {
-                uri = uri.substring(pos);
-            }
-        }
-
         return uri;
+    }
+
+    /**
+     * Tell whether the request target is in origin form ({@code /path}) or in absolute form ({@code scheme://authority/path}).
+     *
+     * @return false for any other form, such as {@code *} or a bare authority
+     */
+    public boolean isOriginOrAbsoluteForm() {
+        final String target = request.uri();
+        return target.startsWith("/") || authorityStart(target) > 0;
+    }
+
+    /**
+     * Keep only the path and the query of a request target: the backend comes from the mapper, never from the target.
+     *
+     * @param target the raw request target
+     * @return the path and query, always starting with {@code /}
+     */
+    private static String pathAndQuery(final String target) {
+        if (target.startsWith("/")) {
+            return target;
+        }
+        final int pathStart = indexOfPathOrQuery(target, authorityStart(target));
+        if (pathStart < 0) {
+            return "/";
+        }
+        return target.charAt(pathStart) == '?' ? "/" + target.substring(pathStart) : target.substring(pathStart);
+    }
+
+    /**
+     * Find where the authority of an absolute-form request target starts.
+     *
+     * @param target the raw request target
+     * @return the index after {@code scheme://}, or 0 if the target has no valid scheme or an empty host
+     */
+    private static int authorityStart(final String target) {
+        final int schemeEnd = target.indexOf("://");
+        if (schemeEnd <= 0 || !isScheme(target, schemeEnd)) {
+            return 0;
+        }
+        final int start = schemeEnd + 3;
+        final int pathStart = indexOfPathOrQuery(target, start);
+        final int end = pathStart < 0 ? target.length() : pathStart;
+        // an empty host is invalid (RFC 9110, section 4.2.1); the host follows the userinfo and precedes the port
+        final int hostStart = Math.max(start, target.lastIndexOf('@', end - 1) + 1);
+        return hostStart < end && target.charAt(hostStart) != ':' ? start : 0;
+    }
+
+    /**
+     * Tell whether a request target starts with a scheme (RFC 3986, section 3.1).
+     *
+     * @param target the raw request target
+     * @param end    the index where the scheme would end
+     * @return true if the characters before {@code end} are a letter followed by letters, digits, {@code +}, {@code -} or {@code .}
+     */
+    private static boolean isScheme(final String target, final int end) {
+        for (int i = 0; i < end; i++) {
+            final char c = target.charAt(i);
+            final boolean letter = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
+            final boolean digitOrSign = c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.';
+            if (!letter && (i == 0 || !digitOrSign)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Find where the path or the query of a request target starts.
+     *
+     * @param uri  the request target
+     * @param from the index to search from
+     * @return the index of the first {@code /} or {@code ?}, or -1 if there is none
+     */
+    private static int indexOfPathOrQuery(final String uri, final int from) {
+        for (int i = from; i < uri.length(); i++) {
+            if (uri.charAt(i) == '/' || uri.charAt(i) == '?') {
+                return i;
+            }
+        }
+        return -1;
     }
 
     public String getScheme() {

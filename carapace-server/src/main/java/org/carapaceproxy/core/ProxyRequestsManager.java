@@ -32,6 +32,7 @@ import io.netty.handler.codec.http.FullHttpResponse;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpHeaderValues;
 import io.netty.handler.codec.http.HttpHeaders;
+import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http2.Http2CodecUtil;
@@ -96,6 +97,7 @@ public class ProxyRequestsManager implements AutoCloseable {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ProxyRequestsManager.class);
     private static final String DEFAULT_KEY = "*";
+    private static final String ALLOWED_METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, TRACE";
     private static final List<HttpProtocol> TLS_PROTOCOLS = List.of(HttpProtocol.H2, HttpProtocol.HTTP11);
     private static final List<HttpProtocol> HTTP11_PROTOCOLS = List.of(HttpProtocol.HTTP11);
     private static final List<HttpProtocol> H2C_PROTOCOLS = List.of(HttpProtocol.H2C, HttpProtocol.HTTP11);
@@ -180,6 +182,53 @@ public class ProxyRequestsManager implements AutoCloseable {
         });
     }
 
+    /**
+     * Pick the status of a request that is answered here, without request filters, mapper or backend.
+     *
+     * @param request the request to check
+     * @return 501 for CONNECT, 200 for a server-wide {@code OPTIONS *}, null for any other request
+     */
+    private static HttpResponseStatus localAnswer(final ProxyRequest request) {
+        if (HttpMethod.CONNECT.equals(request.getMethod())) {
+            LOGGER.debug("CONNECT is not implemented: {} from {}", request.getRequest().uri(), request.getRemoteAddress());
+            return HttpResponseStatus.NOT_IMPLEMENTED;
+        }
+        if (HttpMethod.OPTIONS.equals(request.getMethod()) && "*".equals(request.getRequest().uri())) {
+            return HttpResponseStatus.OK;
+        }
+        return null;
+    }
+
+    /**
+     * Send a response without content for a request that is answered here.
+     *
+     * @param request the request to answer
+     * @param status  the status picked by {@link #localAnswer(ProxyRequest)}
+     * @return a publisher that completes when the response is sent
+     */
+    private static Publisher<Void> serveLocalAnswer(final ProxyRequest request, final HttpResponseStatus status) {
+        final FullHttpResponse response = new DefaultFullHttpResponse(request.getHttpProtocol(), status);
+        if (HttpResponseStatus.OK.equals(status)) {
+            response.headers().set(HttpHeaderNames.ALLOW, ALLOWED_METHODS);
+        }
+        return writeSimpleResponse(request, response, List.of());
+    }
+
+    /**
+     * Refuse a request whose target is neither in origin form nor in absolute form, and log the target as received.
+     *
+     * @param request the request to check
+     * @return true if the request has to be refused
+     */
+    private static boolean rejectAsUnsupportedTarget(final ProxyRequest request) {
+        if (request.isOriginOrAbsoluteForm()) {
+            return false;
+        }
+        LOGGER.warn("Refused request target, neither origin form nor absolute form: {} {} from {}",
+                request.getMethod(), request.getRequest().uri(), request.getRemoteAddress());
+        return true;
+    }
+
     private static boolean rejectAsSmuggling(ProxyRequest request) {
         final HttpHeaders headers = request.getRequestHeaders();
         if (headers.get(HttpHeaderNames.CONTENT_LENGTH) != null && headers.get(HttpHeaderNames.TRANSFER_ENCODING) != null) {
@@ -257,11 +306,19 @@ public class ProxyRequestsManager implements AutoCloseable {
         request.setLastActivity(request.getStartTs());
         request.getRequestHeaders().set(HttpHeaderNames.SERVER, ServerHeaderRequestFilter.DEFAULT_SERVER);
 
+        // CONNECT and a server-wide OPTIONS are answered here, without request filters, mapper or backend.
+        final HttpResponseStatus localStatus = localAnswer(request);
+        if (localStatus != null) {
+            request.setAction(MapResult.builder().action(MapResult.Action.STATIC).errorCode(localStatus.code()).build());
+            return Mono.from(serveLocalAnswer(request, localStatus)).doFinally(sig -> parent.getRequestsLogger().logRequest(request));
+        }
+
         // HTTP/1.x request-smuggling validation runs on the raw inbound headers, before any request filter
         // or the mapper, so a filter that mutates Content-Length / Transfer-Encoding cannot bypass it.
         // HTTP/2 framing is not vulnerable.
+        // A target that is neither in origin form nor in absolute form (a bare authority, a bare query) is refused the same way.
         final MapResult action;
-        if (request.getHttpProtocol().majorVersion() < 2 && rejectAsSmuggling(request)) {
+        if (rejectAsUnsupportedTarget(request) || request.getHttpProtocol().majorVersion() < 2 && rejectAsSmuggling(request)) {
             action = MapResult.badRequest();
         } else {
             parent.getFilters().forEach(filter -> filter.apply(request));
