@@ -216,15 +216,19 @@ public class ProxyRequestsManager implements AutoCloseable {
 
     /**
      * Refuse a request whose target is neither in origin form nor in absolute form, and log the target as received.
+     * Over HTTP/2 only the origin form is accepted, as the {@code :path} pseudo-header cannot carry anything else.
      *
      * @param request the request to check
      * @return true if the request has to be refused
      */
     private static boolean rejectAsUnsupportedTarget(final ProxyRequest request) {
-        if (request.isOriginOrAbsoluteForm()) {
+        final boolean supported = request.getHttpProtocol().majorVersion() < 2
+                ? request.isOriginOrAbsoluteForm()
+                : request.getRequest().uri().startsWith("/");
+        if (supported) {
             return false;
         }
-        LOGGER.warn("Refused request target, neither origin form nor absolute form: {} {} from {}",
+        LOGGER.info("Refused request target, not in a form supported over {}: {} {} from {}", request.getHttpProtocol(),
                 request.getMethod(), request.getRequest().uri(), request.getRemoteAddress());
         return true;
     }
