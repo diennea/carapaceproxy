@@ -191,12 +191,13 @@ public class ProxyRequest implements MatchingContext {
 
     /**
      * Tell whether the request target is in a form that can be forwarded: origin form ({@code /path}) or absolute form ({@code scheme://authority/path}).
+     * Over HTTP/2 only the origin form is supported, as {@code :path} cannot carry anything else.
      *
      * @return false for any other form, such as {@code *} or a bare authority
      */
     public boolean hasSupportedTargetForm() {
         final String target = request.uri();
-        return target.startsWith("/") || ABSOLUTE_FORM.matcher(target).matches();
+        return target.startsWith("/") || (getHttpProtocol().majorVersion() < 2 && ABSOLUTE_FORM.matcher(target).matches());
     }
 
     private static String pathAndQuery(final String target) {
