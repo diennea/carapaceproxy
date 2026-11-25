@@ -202,7 +202,7 @@ public class ProxyRequestsManager implements AutoCloseable {
         // the query stays out of the log, as it may carry secrets such as tokens
         final String target = request.getRequest().uri();
         final int queryStart = target.indexOf('?');
-        LOGGER.warn("Refused request target, neither origin form nor absolute form: {} {} from {}",
+        LOGGER.info("Refused request target, not in a form supported over {}: {} {} from {}", request.getHttpProtocol(),
                 request.getMethod(), queryStart < 0 ? target : target.substring(0, queryStart) + "?...", request.getRemoteAddress());
         return true;
     }
