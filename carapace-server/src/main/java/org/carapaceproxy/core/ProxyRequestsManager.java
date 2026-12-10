@@ -217,6 +217,7 @@ public class ProxyRequestsManager implements AutoCloseable {
     /**
      * Refuse a request whose target is neither in origin form nor in absolute form, and log the target as received.
      * Over HTTP/2 only the origin form is accepted, as the {@code :path} pseudo-header cannot carry anything else.
+     * A target whose path is ambiguous for the routes is refused too, see {@link #rejectAsAmbiguousPath(ProxyRequest)}.
      *
      * @param request the request to check
      * @return true if the request has to be refused
@@ -225,10 +226,26 @@ public class ProxyRequestsManager implements AutoCloseable {
         final boolean supported = request.getHttpProtocol().majorVersion() < 2
                 ? request.isOriginOrAbsoluteForm()
                 : request.getRequest().uri().startsWith("/");
-        if (supported) {
+        if (!supported) {
+            LOGGER.info("Refused request target, not in a form supported over {}: {} {} from {}", request.getHttpProtocol(),
+                    request.getMethod(), request.getRequest().uri(), request.getRemoteAddress());
+            return true;
+        }
+        return rejectAsAmbiguousPath(request);
+    }
+
+    /**
+     * Refuse a request whose path encodes a slash, a backslash or a NUL byte, or has a raw backslash, {@code #} or control character,
+     * and log the target as received. Backends read these differently, so a route could not see the path as the backend does.
+     *
+     * @param request the request to check
+     * @return true if the request has to be refused
+     */
+    private static boolean rejectAsAmbiguousPath(final ProxyRequest request) {
+        if (!RequestPath.isAmbiguousForRoutes(request.getUri())) {
             return false;
         }
-        LOGGER.info("Refused request target, not in a form supported over {}: {} {} from {}", request.getHttpProtocol(),
+        LOGGER.info("Refused request target, its path encodes a slash, a backslash or a NUL byte, or has a raw backslash, # or control character: {} {} from {}",
                 request.getMethod(), request.getRequest().uri(), request.getRemoteAddress());
         return true;
     }

@@ -81,7 +81,7 @@ public class AbsoluteFormRequestTargetTest {
         assertForwardedAs("/%61", "http://" + otherAuthority + "/%61");
         assertForwardedAs("/%61", "HTTP://" + otherAuthority + "/%61");
         // any path that differs from its decoded form
-        assertForwardedAs("/%2F", "http://" + otherAuthority + "/%2F");
+        assertForwardedAs("/%7E", "http://" + otherAuthority + "/%7E");
         assertForwardedAs("/a;b", "http://" + otherAuthority + "/a;b");
         assertForwardedAs("/a+b", "http://" + otherAuthority + "/a+b");
         assertForwardedAs("/a/", "http://" + otherAuthority + "/a/");

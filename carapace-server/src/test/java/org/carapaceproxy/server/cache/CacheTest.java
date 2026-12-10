@@ -594,6 +594,52 @@ public class CacheTest {
     }
 
     @Test
+    public void testNotCachableWhenExtensionIsInAPathParameter() throws Exception {
+        // a servlet backend serves /secret.php: the extension in the parameter does not count
+        assertCacheable("/secret.php;.css?x=1", false);
+    }
+
+    @Test
+    public void testCachableWithPathParameter() throws Exception {
+        assertCacheable("/style.css;v=1?x=1", true);
+    }
+
+    /**
+     * Send the same GET twice through a proxy with the cache enabled and check whether the response was cached.
+     *
+     * @param target    the request target
+     * @param cacheable whether the first response has to be cached and the second served from the cache
+     * @throws Exception if the proxy does not start or a request fails
+     */
+    private void assertCacheable(final String target, final boolean cacheable) throws Exception {
+        final int cached = cacheable ? 1 : 0;
+        stubFor(get(urlEqualTo(target))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "text/html")
+                        .withHeader("Content-Length", "it <b>works</b> !!".length() + "")
+                        .withBody("it <b>works</b> !!")));
+
+        TestEndpointMapper mapper = new TestEndpointMapper("localhost", wireMockRule.port(), true, false);
+
+        try (HttpProxyServer server = HttpProxyServer.buildForTests("localhost", 0, mapper, tmpDir.newFolder())) {
+            server.start();
+            int port = server.getLocalPort();
+            server.getCache().getStats().resetCacheMetrics();
+
+            for (int i = 0; i < 2; i++) {
+                try (RawHttpClient client = new RawHttpClient("localhost", port)) {
+                    assertTrue(client.get(target).toString().contains("it <b>works</b> !!"));
+                }
+            }
+
+            assertEquals(cached, server.getCache().getCacheSize());
+            assertEquals(cached, server.getCache().getStats().getHits());
+            assertEquals(cached, server.getCache().getStats().getMisses());
+        }
+    }
+
+    @Test
     public void testImagesCachableWithQueryString() throws Exception {
         stubFor(get(urlEqualTo("/index.png?_nocache"))
                 .willReturn(aResponse()
