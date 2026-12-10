@@ -163,20 +163,14 @@ public class ContentsCache {
             return false;
         }
 
-        String uri = request.getUri();
-        String queryString = "";
-        int question = uri.indexOf('?');
-        if (question > 0) {
-            queryString = uri.substring(question + 1);
-            uri = uri.substring(0, question);
-        }
-        if (!queryString.isEmpty()) {
+        // the path as the backend reads it, so an extension in a path parameter does not count
+        final String uri = request.getMatchingUri();
+        final int question = uri.indexOf('?');
+        if (question > 0 && question < uri.length() - 1) {
             // never cache data with a query string, unless it is an image or a script or css
-            int dot = uri.lastIndexOf('.');
-            String extension = "";
-            if (dot >= 0) {
-                extension = uri.substring(dot + 1);
-            }
+            final String path = uri.substring(0, question);
+            final int dot = path.lastIndexOf('.');
+            final String extension = dot >= 0 ? path.substring(dot + 1) : "";
             return this.currentConfiguration.getAlwaysCachedExtensions().contains(extension);
         }
 

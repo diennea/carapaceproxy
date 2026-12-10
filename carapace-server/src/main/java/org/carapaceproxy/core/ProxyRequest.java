@@ -35,7 +35,11 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
+import lombok.AccessLevel;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.Setter;
+import lombok.ToString;
 import org.carapaceproxy.server.filters.UrlEncodedQueryString;
 import org.carapaceproxy.server.mapper.MapResult;
 import org.carapaceproxy.server.mapper.requestmatcher.MatchingContext;
@@ -80,7 +84,14 @@ public class ProxyRequest implements MatchingContext {
     private long startTs;
     private long backendStartTs = 0;
     private volatile long lastActivity;
+    // read-only: matchingUri is derived from it
+    @Setter(AccessLevel.NONE)
     private String uri;
+    // request.uri is read once per route: compute it once per request
+    @Setter(AccessLevel.NONE)
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    private String matchingUri;
     private UrlEncodedQueryString queryString;
     private boolean servedFromCache;
 
@@ -143,12 +154,9 @@ public class ProxyRequest implements MatchingContext {
             return request.requestHeaders().get(name.substring(HEADERS_SUBSTRING_INDEX), "");
         }
         return switch (name) {
-            // Match on the same normalized path that is forwarded to the backend
-            // (see getUri()). Using the raw request.uri() here would let an
-            // absolute-form request target (scheme://authority/path) bypass a
-            // path-anchored route/ACL: the matcher would see "http://host/path"
-            // while the backend receives just "/path".
-            case PROPERTY_URI -> getUri();
+            // The path as the backend reads it: decoded, without dot segments, and without the
+            // scheme and authority of an absolute-form target. The request is forwarded as received.
+            case PROPERTY_URI -> getMatchingUri();
             case PROPERTY_METHOD -> request.method().name();
             case PROPERTY_CONTENT_TYPE -> request.requestHeaders().get(HttpHeaderNames.CONTENT_TYPE, "");
             case PROPERTY_LISTENER_IPADDRESS -> getLocalAddress().getAddress().getHostAddress();
@@ -178,6 +186,20 @@ public class ProxyRequest implements MatchingContext {
             uri = pathAndQuery(request.uri());
         }
         return uri;
+    }
+
+    /**
+     * The request target as a servlet container reads it, which is what routes match as {@code request.uri}:
+     * the path without parameters, repeated slashes and dot segments, decoded once, followed by the query as received.
+     * The request is still forwarded, cached and logged as {@link #getUri()}.
+     *
+     * @return the normalized path and query, always starting with {@code /}
+     */
+    public String getMatchingUri() {
+        if (matchingUri == null) {
+            matchingUri = RequestPath.forMatching(getUri());
+        }
+        return matchingUri;
     }
 
     /**
