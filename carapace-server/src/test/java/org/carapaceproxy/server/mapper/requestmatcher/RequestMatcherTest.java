@@ -323,4 +323,31 @@ public class RequestMatcherTest {
         RequestMatcher matcher = new RequestMatchParser("request.uri ~ \"/admin/.*\"").parse();
         assertTrue(matcher.matches(request));
     }
+
+    @Test
+    public void testUriIsTheMatchingView() throws Exception {
+        // the rules are in RequestPathTest: here only that request.uri goes through them
+        final RequestMatcher admin = new RequestMatchParser("request.uri ~ \"/admin.*\"").parse();
+        assertTrue(admin.matches(requestFor("/%61dmin")));
+        assertTrue(admin.matches(requestFor("http://localhost/x/../%61dmin")));
+        assertTrue(new RequestMatchParser("request.uri = \"/%zzadmin\"").parse().matches(requestFor("/%zzadmin")));
+        assertFalse(new RequestMatchParser("request.uri ~ \".*\\?debug=1.*\"").parse().matches(requestFor("/x%3Fdebug=1")));
+        // the query is matched as received
+        assertTrue(new RequestMatchParser("request.uri = \"/a?x=%61&y=/../b\"").parse().matches(requestFor("/a?x=%61&y=/../b")));
+    }
+
+    /**
+     * Build a GET request over HTTP/1.1 for a raw request target.
+     *
+     * @param target the request target as received
+     * @return the request, without response or listener
+     */
+    private static ProxyRequest requestFor(final String target) {
+        final HttpServerRequest serverRequest = mock(HttpServerRequest.class);
+        when(serverRequest.uri()).thenReturn(target);
+        when(serverRequest.method()).thenReturn(HttpMethod.GET);
+        when(serverRequest.scheme()).thenReturn("http");
+        when(serverRequest.protocol()).thenReturn("HTTP/1.1");
+        return new ProxyRequest(serverRequest, null, null);
+    }
 }
