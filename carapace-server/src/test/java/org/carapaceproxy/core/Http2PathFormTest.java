@@ -105,6 +105,7 @@ public class Http2PathFormTest {
             assertEquals("200", status(port, "/a"));
             assertEquals("400", status(port, "http://localhost:" + wireMockRule.port() + "/b"));
             assertEquals("400", status(port, "index.html"));
+            assertEquals("400", status(port, "/a%2Fb"));
 
             verify(1, anyRequestedFor(anyUrl()));
             verify(1, anyRequestedFor(urlEqualTo("/a")));
