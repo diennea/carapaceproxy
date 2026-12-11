@@ -29,6 +29,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.verify;
 import static com.github.tomakehurst.wiremock.core.Options.DYNAMIC_PORT;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import com.github.tomakehurst.wiremock.junit.WireMockRule;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
@@ -41,11 +42,14 @@ import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.nio.NioSocketChannel;
 import io.netty.handler.codec.http2.DefaultHttp2Headers;
 import io.netty.handler.codec.http2.DefaultHttp2HeadersFrame;
+import io.netty.handler.codec.http2.Http2DataFrame;
 import io.netty.handler.codec.http2.Http2FrameCodecBuilder;
 import io.netty.handler.codec.http2.Http2HeadersFrame;
 import io.netty.handler.codec.http2.Http2MultiplexHandler;
 import io.netty.handler.codec.http2.Http2StreamChannel;
 import io.netty.handler.codec.http2.Http2StreamChannelBootstrap;
+import io.netty.handler.codec.http2.Http2StreamFrame;
+import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -76,15 +80,39 @@ public class Http2PathFormTest {
             server.start();
             final int port = server.getLocalPort();
 
-            assertEquals("200", statusFor(port, "/a"));
-            assertEquals("400", statusFor(port, "http://localhost:" + wireMockRule.port() + "/b"));
+            assertEquals("200 backend", responseFor(port, "/a"));
+            assertRefusedHere(port, "http://localhost:" + wireMockRule.port() + "/b");
 
             verify(1, anyRequestedFor(anyUrl()));
             verify(1, anyRequestedFor(urlEqualTo("/a")));
         }
     }
 
-    private static String statusFor(final int port, final String path) throws Exception {
+    @Test
+    public void pathWithInvalidEscapesOrControlCharactersIsRefused() throws Exception {
+        stubFor(any(anyUrl()).willReturn(aResponse().withStatus(200).withBody("backend")));
+        final var mapper = new TestEndpointMapper("localhost", wireMockRule.port());
+        try (final var server = new HttpProxyServer(mapper, tmpDir.newFolder())) {
+            server.addListener(NetworkListenerConfiguration.withoutSsl("localhost", DYNAMIC_PORT, Set.of(HttpProtocol.H2C)));
+            server.start();
+            final int port = server.getLocalPort();
+
+            // unlike the HTTP/1.1 request line, a :path can carry HTAB
+            assertRefusedHere(port, "/a\tb");
+            assertRefusedHere(port, "/a\u0000b");
+            assertRefusedHere(port, "/a%zz");
+
+            verify(0, anyRequestedFor(anyUrl()));
+        }
+    }
+
+    private static void assertRefusedHere(final int port, final String path) throws Exception {
+        // the backend refuses these paths with a 400 of its own, so the body tells who answered
+        final String response = responseFor(port, path);
+        assertTrue(response, response.startsWith("400 ") && response.contains("Bad request"));
+    }
+
+    private static String responseFor(final int port, final String path) throws Exception {
         final EventLoopGroup group = new NioEventLoopGroup(1);
         try {
             final Channel connection = new Bootstrap().group(group).channel(NioSocketChannel.class)
@@ -99,10 +127,22 @@ public class Http2PathFormTest {
                     .connect("localhost", port).sync().channel();
             final CompletableFuture<String> received = new CompletableFuture<>();
             final Http2StreamChannel stream = new Http2StreamChannelBootstrap(connection)
-                    .handler(new SimpleChannelInboundHandler<Http2HeadersFrame>() {
+                    .handler(new SimpleChannelInboundHandler<Http2StreamFrame>() {
+                        private final StringBuilder response = new StringBuilder();
+
                         @Override
-                        protected void channelRead0(final ChannelHandlerContext ctx, final Http2HeadersFrame frame) {
-                            received.complete(String.valueOf(frame.headers().status()));
+                        protected void channelRead0(final ChannelHandlerContext ctx, final Http2StreamFrame frame) {
+                            if (frame instanceof Http2HeadersFrame headers) {
+                                response.append(headers.headers().status()).append(' ');
+                                if (headers.isEndStream()) {
+                                    received.complete(response.toString().strip());
+                                }
+                            } else if (frame instanceof Http2DataFrame data) {
+                                response.append(data.content().toString(StandardCharsets.UTF_8));
+                                if (data.isEndStream()) {
+                                    received.complete(response.toString().replaceAll("\\s+", " ").strip());
+                                }
+                            }
                         }
                     })
                     .open().sync().getNow();
