@@ -48,7 +48,6 @@ public class RequestMatcherTest {
     public void test() throws Exception {
         HttpServerRequest serverRequest = mock(HttpServerRequest.class);
         when(serverRequest.uri()).thenReturn("/test.html");
-        when(serverRequest.fullPath()).thenReturn("/test.html");
         when(serverRequest.method()).thenReturn(HttpMethod.GET);
         when(serverRequest.scheme()).thenReturn("https");
         when(serverRequest.protocol()).thenReturn("HTTP/2");
@@ -315,7 +314,6 @@ public class RequestMatcherTest {
         // be bypassed by sending the same request in absolute form.
         HttpServerRequest serverRequest = mock(HttpServerRequest.class);
         when(serverRequest.uri()).thenReturn("http://victim.example/admin/secret");
-        when(serverRequest.fullPath()).thenReturn("/admin/secret");
         when(serverRequest.method()).thenReturn(HttpMethod.GET);
         when(serverRequest.scheme()).thenReturn("http");
         when(serverRequest.protocol()).thenReturn("HTTP/1.1");
