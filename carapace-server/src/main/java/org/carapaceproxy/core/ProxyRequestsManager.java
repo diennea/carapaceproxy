@@ -196,15 +196,56 @@ public class ProxyRequestsManager implements AutoCloseable {
     }
 
     private static boolean rejectAsUnsupportedTarget(final ProxyRequest request) {
-        if (request.hasSupportedTargetForm()) {
-            return false;
+        if (!request.hasSupportedTargetForm()) {
+            LOGGER.info("Refused request target, not in a form supported over {}: {} {} from {}", request.getHttpProtocol(),
+                    request.getMethod(), loggableTarget(request), request.getRemoteAddress());
+            return true;
         }
-        // the query stays out of the log, as it may carry secrets such as tokens
+        if (hasInvalidEscapeOrControlCharacterInPath(request.getRequest().uri())) {
+            LOGGER.info("Refused request target, with an invalid percent-encoding or a control character in the path: {} {} from {}",
+                    request.getMethod(), loggableTarget(request), request.getRemoteAddress());
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean hasInvalidEscapeOrControlCharacterInPath(final String target) {
+        // the query is left to the backend
+        final int queryStart = target.indexOf('?');
+        final int pathEnd = queryStart < 0 ? target.length() : queryStart;
+        for (int i = 0; i < pathEnd; i++) {
+            final char c = target.charAt(i);
+            if (c < ' ' || c == 0x7F) {
+                return true;
+            }
+            if (c == '%' && (i + 2 >= pathEnd || !isHexDigit(target.charAt(i + 1)) || !isHexDigit(target.charAt(i + 2)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isHexDigit(final char c) {
+        // ASCII only, unlike Character.digit
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+    }
+
+    private static String loggableTarget(final ProxyRequest request) {
+        // the query stays out of the log, as it may carry secrets such as tokens,
+        // and control characters are escaped, so that they cannot garble or forge log lines
         final String target = request.getRequest().uri();
         final int queryStart = target.indexOf('?');
-        LOGGER.info("Refused request target, not in a form supported over {}: {} {} from {}", request.getHttpProtocol(),
-                request.getMethod(), queryStart < 0 ? target : target.substring(0, queryStart) + "?...", request.getRemoteAddress());
-        return true;
+        final String shown = queryStart < 0 ? target : target.substring(0, queryStart) + "?...";
+        final StringBuilder escaped = new StringBuilder(shown.length());
+        for (int i = 0; i < shown.length(); i++) {
+            final char c = shown.charAt(i);
+            if (c < ' ' || c == 0x7F) {
+                escaped.append(String.format("\\x%02X", (int) c));
+            } else {
+                escaped.append(c);
+            }
+        }
+        return escaped.toString();
     }
 
     private static boolean rejectAsSmuggling(ProxyRequest request) {

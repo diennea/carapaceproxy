@@ -28,6 +28,7 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import java.util.List;
 import org.carapaceproxy.core.HttpProxyServer;
 import org.carapaceproxy.utils.RawHttpClient;
 import org.carapaceproxy.utils.TestEndpointMapper;
@@ -38,7 +39,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 /**
- * The backend of a request comes from the mapper, whatever the request target names.
+ * Which request targets reach the backend, and as what: the backend comes from the mapper, whatever the request target names.
  */
 public class AbsoluteFormRequestTargetTest {
 
@@ -105,6 +106,22 @@ public class AbsoluteFormRequestTargetTest {
         assertAnsweredHere(400, "GET", "http://user@/a");
         assertAnsweredHere(400, "GET", "http://" + otherAuthority + "#f/a");
         assertAnsweredHere(400, "GET", "1http://" + otherAuthority + "/a");
+    }
+
+    @Test
+    public void invalidEscapesAndControlCharactersInThePathAreRefused() throws Exception {
+        // the body shows that the proxy answered, not the HTTP/1.1 decoder
+        for (final String target : List.of("/a%zz", "/a%", "/a%4", "/a%\u00e9", "http://" + otherAuthority + "/a%zz",
+                "/a\u0000b", "/a\u0001b", "/a\u007Fb")) {
+            assertTrue(target, assertAnsweredHere(400, "GET", target).getBodyString().contains("Bad request"));
+        }
+    }
+
+    @Test
+    public void theQueryIsLeftToTheBackend() throws Exception {
+        // the backend fails to decode the query, which shows that the request reached it
+        final String body = send("GET", "/a?x=%2").getBodyString();
+        assertTrue(body, body.contains("URLDecoder"));
     }
 
     @Test
