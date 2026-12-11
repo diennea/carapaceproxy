@@ -25,6 +25,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -43,6 +44,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.SimpleDateFormat;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import org.carapaceproxy.server.mapper.MapResult;
 import org.carapaceproxy.utils.RawHttpClient;
@@ -507,6 +509,23 @@ public class RequestsLoggerTest {
             assertThat(rows2.size(), is(7));
         }
 
+    }
+
+    @Test
+    public void controlCharactersInTheUriAreEscaped() throws Exception {
+        final MockProxyRequest r = new MockProxyRequest();
+        r.reqMethod = HttpMethod.GET;
+        r.reqHost = "thehost";
+        r.reqUri = "/a\u0001b\u0085c?x=\u007F";
+        r.remoteIp = "123.123.123.123";
+        r.localIp = "234.234.234.234";
+        r.startTs = "2018-10-23 10:10:10.000";
+        r.backendStartTs = "2018-10-23 10:10:10.542";
+        r.endTs = "2018-10-23 10:10:11.012";
+        r.reqProtocolVersion = HttpVersion.HTTP_1_1;
+        r.action = MapResult.badRequest();
+        final RequestsLogger.Entry entry = new RequestsLogger.Entry(createMockRequestHandler(r), "<uri>", DateTimeFormatter.ISO_INSTANT);
+        assertEquals("/a\\x01b\\x85c?x=\\x7F", entry.render());
     }
 
     @Test
