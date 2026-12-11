@@ -34,6 +34,7 @@ import java.net.InetSocketAddress;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.Data;
 import org.carapaceproxy.server.filters.UrlEncodedQueryString;
@@ -63,6 +64,12 @@ public class ProxyRequest implements MatchingContext {
     public static final String PROPERTY_LISTENER_HOST_PORT = "listener.hostport";
     public static final String PROPERTY_LISTENER_IPADDRESS = "listener.ipaddress";
     private static final Pattern NETTY_HTTP_1_VERSION_PATTERN = Pattern.compile("(\\S+)/(\\d+)\\.(\\d+)");
+    /**
+     * An absolute-form request target: a scheme (RFC 3986, section 3.1), an optional userinfo, a non-empty host (RFC 9110, section 4.2.1);
+     * the group is the path and the query. The userinfo is possessive, so that {@code http://user@:80/} cannot read {@code user@} as the host;
+     * DOTALL keeps any character in the path, as {@code .} would otherwise stop at a Latin-1 line terminator such as {@code \u0085}.
+     */
+    private static final Pattern ABSOLUTE_FORM = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/?#]*@)?+[^:/?#][^/?#]*((?:[/?].*)?)$", Pattern.DOTALL);
     private static final int HEADERS_SUBSTRING_INDEX = PROPERTY_HEADERS.length();
     private static final AtomicLong REQUESTS_ID_GENERATOR = new AtomicLong();
     private static final Logger LOG = LoggerFactory.getLogger(ProxyRequest.class);
@@ -143,7 +150,12 @@ public class ProxyRequest implements MatchingContext {
             return request.requestHeaders().get(name.substring(HEADERS_SUBSTRING_INDEX), "");
         }
         return switch (name) {
-            case PROPERTY_URI -> request.uri();
+            // Match on the same normalized path that is forwarded to the backend
+            // (see getUri()). Using the raw request.uri() here would let an
+            // absolute-form request target (scheme://authority/path) bypass a
+            // path-anchored route/ACL: the matcher would see "http://host/path"
+            // while the backend receives just "/path".
+            case PROPERTY_URI -> getUri();
             case PROPERTY_METHOD -> request.method().name();
             case PROPERTY_CONTENT_TYPE -> request.requestHeaders().get(HttpHeaderNames.CONTENT_TYPE, "");
             case PROPERTY_LISTENER_IPADDRESS -> getLocalAddress().getAddress().getHostAddress();
@@ -166,37 +178,35 @@ public class ProxyRequest implements MatchingContext {
     }
 
     /**
-     * @return the uri path (starting from /) + query params
+     * Get the path and the query of the request target, as the client sent them: the backend comes from the mapper, never from the target.
+     *
+     * @return the path and query, always starting with {@code /}
      */
     public String getUri() {
-        if (uri != null) {
-            return uri;
+        if (uri == null) {
+            uri = pathAndQuery(request.uri());
         }
-
-        uri = request.uri();
-
-        String schemePrefix = request.scheme() + "://";
-        // uri in the form of scheme://domain:port/
-        // > we need to avoid open-proxy vulnerability
-        if (uri.startsWith(schemePrefix)) {
-            uri = uri.substring(schemePrefix.length());
-        }
-        String fullPath = request.fullPath();
-        if (StringUtils.isBlank(fullPath)) {
-            int queryStringPos = uri.indexOf("?");
-            if (queryStringPos >= 0) {
-                uri = "/" + uri.substring(queryStringPos);
-            } else {
-                uri = "/";
-            }
-        } else {
-            int pos = uri.indexOf(request.fullPath());
-            if (pos > 0) {
-                uri = uri.substring(pos);
-            }
-        }
-
         return uri;
+    }
+
+    /**
+     * Tell whether the request target is in a form that can be forwarded: origin form ({@code /path}) or absolute form ({@code scheme://authority/path}).
+     * Over HTTP/2 only the origin form is supported, as {@code :path} cannot carry anything else.
+     *
+     * @return false for any other form, such as {@code *} or a bare authority
+     */
+    public boolean hasSupportedTargetForm() {
+        final String target = request.uri();
+        return target.startsWith("/") || (getHttpProtocol().majorVersion() < 2 && ABSOLUTE_FORM.matcher(target).matches());
+    }
+
+    private static String pathAndQuery(final String target) {
+        if (target.startsWith("/")) {
+            return target;
+        }
+        final Matcher absoluteForm = ABSOLUTE_FORM.matcher(target);
+        final String group = absoluteForm.matches() ? absoluteForm.group(1) : "";
+        return group.startsWith("/") ? group : "/" + group;
     }
 
     public String getScheme() {
@@ -249,7 +259,7 @@ public class ProxyRequest implements MatchingContext {
         if (queryString != null) {
             return queryString;
         }
-        queryString = parseQueryString(request.uri());
+        queryString = parseQueryString(getUri());
         return queryString;
     }
 
