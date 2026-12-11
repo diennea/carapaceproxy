@@ -32,6 +32,7 @@ import io.netty.handler.codec.http.FullHttpResponse;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpHeaderValues;
 import io.netty.handler.codec.http.HttpHeaders;
+import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http2.Http2CodecUtil;
@@ -96,6 +97,7 @@ public class ProxyRequestsManager implements AutoCloseable {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ProxyRequestsManager.class);
     private static final String DEFAULT_KEY = "*";
+    private static final String ALLOWED_METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, TRACE";
     private static final List<HttpProtocol> TLS_PROTOCOLS = List.of(HttpProtocol.H2, HttpProtocol.HTTP11);
     private static final List<HttpProtocol> HTTP11_PROTOCOLS = List.of(HttpProtocol.HTTP11);
     private static final List<HttpProtocol> H2C_PROTOCOLS = List.of(HttpProtocol.H2C, HttpProtocol.HTTP11);
@@ -180,7 +182,76 @@ public class ProxyRequestsManager implements AutoCloseable {
         });
     }
 
+    private static FullHttpResponse localResponse(final ProxyRequest request) {
+        if (HttpMethod.CONNECT.equals(request.getMethod())) {
+            LOGGER.debug("CONNECT is not implemented: {} from {}", request.getRequest().uri(), request.getRemoteAddress());
+            return new DefaultFullHttpResponse(request.getHttpProtocol(), HttpResponseStatus.NOT_IMPLEMENTED);
+        }
+        if (HttpMethod.OPTIONS.equals(request.getMethod()) && "*".equals(request.getRequest().uri())) {
+            final FullHttpResponse response = new DefaultFullHttpResponse(request.getHttpProtocol(), HttpResponseStatus.OK);
+            response.headers().set(HttpHeaderNames.ALLOW, ALLOWED_METHODS);
+            return response;
+        }
+        return null;
+    }
+
+    private static boolean rejectAsUnsupportedTarget(final ProxyRequest request) {
+        if (!request.hasSupportedTargetForm()) {
+            LOGGER.info("Refused request target, not in a form supported over {}: {} {} from {}", request.getHttpProtocol(),
+                    request.getMethod(), loggableTarget(request), request.getRemoteAddress());
+            return true;
+        }
+        if (hasInvalidEscapeOrControlCharacterInPath(request.getRequest().uri())) {
+            LOGGER.info("Refused request target, with an invalid percent-encoding or a control character in the path: {} {} from {}",
+                    request.getMethod(), loggableTarget(request), request.getRemoteAddress());
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean hasInvalidEscapeOrControlCharacterInPath(final String target) {
+        // the query is left to the backend
+        final int queryStart = target.indexOf('?');
+        final int pathEnd = queryStart < 0 ? target.length() : queryStart;
+        for (int i = 0; i < pathEnd; i++) {
+            final char c = target.charAt(i);
+            if (c < ' ' || c == 0x7F) {
+                return true;
+            }
+            if (c == '%' && (i + 2 >= pathEnd || !isHexDigit(target.charAt(i + 1)) || !isHexDigit(target.charAt(i + 2)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isHexDigit(final char c) {
+        // ASCII only, unlike Character.digit
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+    }
+
+    private static String loggableTarget(final ProxyRequest request) {
+        // the query stays out of the log, as it may carry secrets such as tokens,
+        // and control characters are escaped, so that they cannot garble or forge log lines
+        final String target = request.getRequest().uri();
+        final int queryStart = target.indexOf('?');
+        final String shown = queryStart < 0 ? target : target.substring(0, queryStart) + "?...";
+        final StringBuilder escaped = new StringBuilder(shown.length());
+        for (int i = 0; i < shown.length(); i++) {
+            final char c = shown.charAt(i);
+            if (c < ' ' || c == 0x7F) {
+                escaped.append(String.format("\\x%02X", (int) c));
+            } else {
+                escaped.append(c);
+            }
+        }
+        return escaped.toString();
+    }
+
     private static boolean rejectAsSmuggling(ProxyRequest request) {
+        if (request.getHttpProtocol().majorVersion() >= 2) {
+            return false; // HTTP/2 framing is not vulnerable
+        }
         final HttpHeaders headers = request.getRequestHeaders();
         if (headers.get(HttpHeaderNames.CONTENT_LENGTH) != null && headers.get(HttpHeaderNames.TRANSFER_ENCODING) != null) {
             LOGGER.warn("Potential CL.TE request smuggling attack: both Content-Length and Transfer-Encoding present. Request: {}", request.getUri());
@@ -257,11 +328,14 @@ public class ProxyRequestsManager implements AutoCloseable {
         request.setLastActivity(request.getStartTs());
         request.getRequestHeaders().set(HttpHeaderNames.SERVER, ServerHeaderRequestFilter.DEFAULT_SERVER);
 
-        // HTTP/1.x request-smuggling validation runs on the raw inbound headers, before any request filter
-        // or the mapper, so a filter that mutates Content-Length / Transfer-Encoding cannot bypass it.
-        // HTTP/2 framing is not vulnerable.
+        // CONNECT and a server-wide OPTIONS are answered here, without request filters, mapper or backend.
+        final FullHttpResponse local = localResponse(request);
         final MapResult action;
-        if (request.getHttpProtocol().majorVersion() < 2 && rejectAsSmuggling(request)) {
+        if (local != null) {
+            action = MapResult.builder().action(MapResult.Action.STATIC).errorCode(local.status().code()).build();
+        } else if (rejectAsUnsupportedTarget(request) || rejectAsSmuggling(request)) {
+            // the raw target and the raw inbound headers are checked before any request filter or the mapper,
+            // so a filter that mutates them cannot get around the checks
             action = MapResult.badRequest();
         } else {
             parent.getFilters().forEach(filter -> filter.apply(request));
@@ -273,7 +347,7 @@ public class ProxyRequestsManager implements AutoCloseable {
             LOGGER.trace("{} Mapped {} to {}, userid {}", this, request.getUri(), action, request.getUserId());
         }
 
-        final Publisher<Void> result = switch (action.getAction()) {
+        final Publisher<Void> result = local != null ? writeSimpleResponse(request, local, List.of()) : switch (action.getAction()) {
             case NOTFOUND -> serveNotFoundMessage(request);
             case INTERNAL_ERROR -> serveInternalErrorMessage(request);
             case SERVICE_UNAVAILABLE -> serveServiceUnavailable(request);
