@@ -3,11 +3,17 @@ on:
   push:
     branches:
       - master
+      - 'release/**'
+# never cancel a deploy halfway: it would leave the modules on different builds
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: write
   packages: write
 jobs:
   build:
+    if: github.repository == 'diennea/carapaceproxy'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -19,9 +25,11 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
           cache: 'maven'
+      # skip the final version that the release workflow pushes: release:perform publishes it
       - name: 'Build and publish snapshot'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./mvnw -B deploy --file pom.xml -DskipTests -Pproduction
-      - name: 'Submit Dependency Snapshot'
+        run: ./mvnw -B deploy -DskipTests -Pproduction -Dmaven.deploy.skip=releases
+      - if: github.ref == 'refs/heads/master'
+        name: 'Submit Dependency Snapshot'
         uses: advanced-security/maven-dependency-submission-action@b275d12641ac2d2108b2cbb7598b154ad2f2cee8 # v5.0.0
