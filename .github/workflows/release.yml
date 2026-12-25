@@ -150,4 +150,6 @@ jobs:
           name: Release ${{ steps.compute_versions.outputs.release_version }}
           draft: false
           prerelease: false
+          # GitHub weighs date and version; the default would mark every hotfix as latest
+          make_latest: legacy
           files: carapace-server/target/carapace-server-*
