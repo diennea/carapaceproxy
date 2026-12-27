@@ -31,9 +31,11 @@ import io.netty.handler.codec.http2.Http2Headers;
 import io.netty.handler.ssl.SslHandler;
 import io.netty.util.AsciiString;
 import java.net.InetSocketAddress;
+import java.util.HexFormat;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.Data;
 import org.carapaceproxy.server.filters.UrlEncodedQueryString;
@@ -63,6 +65,13 @@ public class ProxyRequest implements MatchingContext {
     public static final String PROPERTY_LISTENER_HOST_PORT = "listener.hostport";
     public static final String PROPERTY_LISTENER_IPADDRESS = "listener.ipaddress";
     private static final Pattern NETTY_HTTP_1_VERSION_PATTERN = Pattern.compile("(\\S+)/(\\d+)\\.(\\d+)");
+    /**
+     * An absolute-form request target: a scheme (RFC 3986, section 3.1), an optional userinfo, a non-empty host (RFC 9110, section 4.2.1);
+     * the group is the path and the query. The userinfo is possessive, so that {@code http://user@:80/} cannot read {@code user@} as the host;
+     * DOTALL keeps any character in the path, as {@code .} would otherwise stop at a Latin-1 line terminator such as {@code \u0085}.
+     */
+    private static final Pattern ABSOLUTE_FORM = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/?#]*@)?+[^:/?#][^/?#]*((?:[/?].*)?)$", Pattern.DOTALL);
+    private static final HexFormat UPPERCASE_HEX = HexFormat.of().withUpperCase();
     private static final int HEADERS_SUBSTRING_INDEX = PROPERTY_HEADERS.length();
     private static final AtomicLong REQUESTS_ID_GENERATOR = new AtomicLong();
     private static final Logger LOG = LoggerFactory.getLogger(ProxyRequest.class);
@@ -143,7 +152,7 @@ public class ProxyRequest implements MatchingContext {
             return request.requestHeaders().get(name.substring(HEADERS_SUBSTRING_INDEX), "");
         }
         return switch (name) {
-            // Match on the same normalized path that is forwarded to the backend
+            // Match on the same path that is forwarded to the backend
             // (see getUri()). Using the raw request.uri() here would let an
             // absolute-form request target (scheme://authority/path) bypass a
             // path-anchored route/ACL: the matcher would see "http://host/path"
@@ -171,37 +180,89 @@ public class ProxyRequest implements MatchingContext {
     }
 
     /**
-     * @return the uri path (starting from /) + query params
+     * Get the path and the query of the request target, as the client sent them: the backend comes from the mapper, never from the target.
+     *
+     * @return the path and query, always starting with {@code /}
      */
     public String getUri() {
-        if (uri != null) {
-            return uri;
+        if (uri == null) {
+            uri = pathAndQuery(request.uri());
         }
-
-        uri = request.uri();
-
-        String schemePrefix = request.scheme() + "://";
-        // uri in the form of scheme://domain:port/
-        // > we need to avoid open-proxy vulnerability
-        if (uri.startsWith(schemePrefix)) {
-            uri = uri.substring(schemePrefix.length());
-        }
-        String fullPath = request.fullPath();
-        if (StringUtils.isBlank(fullPath)) {
-            int queryStringPos = uri.indexOf("?");
-            if (queryStringPos >= 0) {
-                uri = "/" + uri.substring(queryStringPos);
-            } else {
-                uri = "/";
-            }
-        } else {
-            int pos = uri.indexOf(fullPath);
-            if (pos > 0) {
-                uri = uri.substring(pos);
-            }
-        }
-
         return uri;
+    }
+
+    /**
+     * Tell whether the request target is in a form that can be forwarded: origin form ({@code /path}) or absolute form ({@code scheme://authority/path}).
+     * Over HTTP/2 only the origin form is supported, as {@code :path} cannot carry anything else.
+     *
+     * @return false for any other form, such as {@code *} or a bare authority
+     */
+    boolean hasSupportedTargetForm() {
+        final String target = request.uri();
+        return target.startsWith("/") || (getHttpProtocol().majorVersion() < 2 && ABSOLUTE_FORM.matcher(target).matches());
+    }
+
+    boolean hasMalformedPath() {
+        // the query is left to the backend
+        final String pathAndQuery = getUri();
+        final int pathEnd = queryStart(pathAndQuery);
+        for (int i = 0; i < pathEnd; i++) {
+            final char c = pathAndQuery.charAt(i);
+            // C1 controls (0x80-0x9F) are let through: the request line is decoded one byte per char,
+            // so they are the continuation bytes of UTF-8 characters, such as the 0x85 that ends U+0105
+            if (c < ' ' || c == 0x7F) {
+                return true;
+            }
+            if (c == '%' && (i + 2 >= pathEnd || !HexFormat.isHexDigit(pathAndQuery.charAt(i + 1)) || !HexFormat.isHexDigit(pathAndQuery.charAt(i + 2)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    String loggableTarget() {
+        // the query and the userinfo stay out of the log, as they may carry secrets such as tokens or passwords
+        final String target = request.uri();
+        final int queryStart = queryStart(target);
+        String shown = queryStart == target.length() ? target : target.substring(0, queryStart) + "?...";
+        if (!shown.startsWith("/")) {
+            final int schemeEnd = shown.indexOf("://");
+            final int authorityStart = schemeEnd < 0 ? 0 : schemeEnd + 3;
+            final int pathStart = shown.indexOf('/', authorityStart);
+            final int userinfoEnd = shown.lastIndexOf('@', pathStart < 0 ? shown.length() : pathStart);
+            if (userinfoEnd >= authorityStart) {
+                shown = shown.substring(0, authorityStart) + "...@" + shown.substring(userinfoEnd + 1);
+            }
+        }
+        return escapeControlCharacters(shown);
+    }
+
+    static String escapeControlCharacters(final String text) {
+        // control characters written raw could garble or forge log lines
+        final StringBuilder escaped = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            final char c = text.charAt(i);
+            if (Character.isISOControl(c)) {
+                UPPERCASE_HEX.toHexDigits(escaped.append("\\x"), (byte) c);
+            } else {
+                escaped.append(c);
+            }
+        }
+        return escaped.toString();
+    }
+
+    private static int queryStart(final String target) {
+        final int queryStart = target.indexOf('?');
+        return queryStart < 0 ? target.length() : queryStart;
+    }
+
+    private static String pathAndQuery(final String target) {
+        if (target.startsWith("/")) {
+            return target;
+        }
+        final Matcher absoluteForm = ABSOLUTE_FORM.matcher(target);
+        final String group = absoluteForm.matches() ? absoluteForm.group(1) : "";
+        return group.startsWith("/") ? group : "/" + group;
     }
 
     public String getScheme() {
@@ -254,7 +315,7 @@ public class ProxyRequest implements MatchingContext {
         if (queryString != null) {
             return queryString;
         }
-        queryString = parseQueryString(request.uri());
+        queryString = parseQueryString(getUri());
         return queryString;
     }
 
