@@ -383,7 +383,7 @@ public class RequestsLogger implements Runnable, Closeable {
             this.format.add("server_ip", request.getLocalAddress().getAddress().getHostAddress());
             this.format.add("method", request.getRequest().method().name());
             this.format.add("host", request.getRequest().requestHeaders().getAsString(HttpHeaderNames.HOST));
-            this.format.add("uri", request.getUri());
+            this.format.add("uri", ProxyRequest.escapeControlCharacters(request.getUri()));
             this.format.add("timestamp", tsFormatter.format(Instant.ofEpochMilli(request.getStartTs())));
             this.format.add("total_time", request.getLastActivity() - request.getStartTs());
             this.format.add("action_id", request.getAction().getAction());

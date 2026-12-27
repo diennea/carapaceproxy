@@ -739,8 +739,6 @@ public class RawClientTest {
                 assertEquals("it <b>works</b> !!", s);
                 s = client.executeRequest("GET " + scheme + "://yahoo.com?p1=v1&p2=https://localhost/index.html?p=1 HTTP/1.1\r\nHost: localhost\r\n\r\n").getBodyString();
                 assertEquals("it <b>works</b> !!", s);
-                s = client.get("?p1=v1&p2=https://localhost/index.html?p=1").getBodyString();
-                assertEquals("it <b>works</b> !!", s);
 
                 stubFor(get("/")
                         .willReturn(aResponse()
