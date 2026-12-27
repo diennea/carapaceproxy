@@ -296,7 +296,9 @@ public class HttpProxyServer implements AutoCloseable {
         Metrics.globalRegistry.config()
                 .meterFilter(MeterFilter.denyNameStartsWith(("reactor.netty.http.server.data"))) // spam
                 .meterFilter(MeterFilter.denyNameStartsWith(("reactor.netty.http.server.response"))) // spam
-                .meterFilter(MeterFilter.denyNameStartsWith(("reactor.netty.http.server.errors"))); // spam
+                .meterFilter(MeterFilter.denyNameStartsWith(("reactor.netty.http.server.errors"))) // spam
+                // one timer per client connection, never removed; dropping only the address tag would still grow Reactor Netty's own cache
+                .meterFilter(MeterFilter.denyNameStartsWith(("reactor.netty.http.server.tls.handshake.time")));
 
         this.basePath = basePath;
         this.filters = new ArrayList<>();

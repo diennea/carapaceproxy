@@ -35,6 +35,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import org.carapaceproxy.utils.RawHttpClient;
 import org.carapaceproxy.utils.TestUtils;
 import org.junit.Rule;
 import org.junit.Test;
@@ -76,6 +77,9 @@ public class MetricsEndpointsTest extends UseAdminServer {
     /**
      * Every metric {@code /micrometrics} exposes: those Reactor Netty publishes into the Micrometer
      * registry, renamed for Prometheus.
+     * <p>
+     * The TLS handshake timer is left out on purpose: it is tagged with the client address and port, so
+     * it would add one series per connection.
      */
     private static final Set<String> EXPECTED_MICROMETRICS = Set.of(
             "reactor_netty_bytebuf_allocator_active_direct_memory",
@@ -122,13 +126,24 @@ public class MetricsEndpointsTest extends UseAdminServer {
                         .withHeader("Content-Type", "text/html")
                         .withBody("it <b>works</b> !!")));
 
-        final int listenerPort = TestUtils.getFreePort();
+        final int listenerPort = TestUtils.getFreeNonEphemeralPort();
+        final int tlsListenerPort = TestUtils.getFreeNonEphemeralPort();
         final Properties config = new Properties(HTTP_ADMIN_SERVER_CONFIG);
         startServer(config);
 
         config.put("listener.1.host", "localhost");
         config.put("listener.1.port", String.valueOf(listenerPort));
         config.put("listener.1.enabled", "true");
+
+        config.put("certificate.1.hostname", "*");
+        config.put("certificate.1.file", TestUtils.deployResource("localhost.p12", tmpDir.getRoot()));
+        config.put("certificate.1.password", "testproxy");
+
+        config.put("listener.2.host", "localhost");
+        config.put("listener.2.port", String.valueOf(tlsListenerPort));
+        config.put("listener.2.ssl", "true");
+        config.put("listener.2.defaultcertificate", "*");
+        config.put("listener.2.enabled", "true");
 
         config.put("backend.1.id", "localhost");
         config.put("backend.1.enabled", "true");
@@ -146,10 +161,15 @@ public class MetricsEndpointsTest extends UseAdminServer {
 
         changeDynamicConfiguration(config);
 
-        // traverse the proxy once, so that the listener and Reactor Netty publish their meters
+        // traverse the proxy once per listener, so that the listeners and Reactor Netty publish their meters
         final HttpResponse<String> response = httpGet(URI.create("http://localhost:" + listenerPort + "/index.html"));
         assertEquals(200, response.statusCode());
         assertEquals("it <b>works</b> !!", response.body());
+        try (RawHttpClient client = new RawHttpClient("localhost", tlsListenerPort, true)) {
+            final RawHttpClient.HttpResponse tlsResponse = client.get("/index.html");
+            assertEquals("HTTP/1.1 200 OK\r\n", tlsResponse.getStatusLine());
+            assertEquals("it <b>works</b> !!", tlsResponse.getBodyString());
+        }
 
         assertEquals("metrics exposed by /metrics changed", EXPECTED_METRICS, metricNames("/metrics"));
         assertEquals("metrics exposed by /micrometrics changed", EXPECTED_MICROMETRICS, metricNames("/micrometrics"));
