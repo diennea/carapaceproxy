@@ -682,7 +682,8 @@ public class ProxyRequestsManager implements AutoCloseable {
         final HttpClient httpClient = HttpClient.create(key.provider())
                 .host(key.endpoint().host())
                 .port(key.endpoint().port())
-                .protocol(key.protocols().toArray(HttpProtocol[]::new));
+                .protocol(key.protocols().toArray(HttpProtocol[]::new))
+                .doOnRequest((request, connection) -> Utf8RequestTarget.addTo(connection.channel()));
         if (key.sslContext() != null) {
             return httpClient.secure(spec -> spec.sslContext(key.sslContext()));
         }

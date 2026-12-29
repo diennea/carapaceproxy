@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLContext;
 
 /**
  * An HTTP/1.1 backend on a raw socket, that records each request target with the bytes it received, one char per byte.
@@ -42,6 +43,16 @@ public final class RawBackend implements AutoCloseable {
 
     public RawBackend() throws IOException {
         this(new ServerSocket(0, 50, InetAddress.getLoopbackAddress()));
+    }
+
+    /**
+     * A TLS backend: it negotiates no application protocol, so clients fall back to HTTP/1.1.
+     *
+     * @param sslContext the context that holds the backend certificate
+     * @throws IOException if the socket cannot be bound
+     */
+    public RawBackend(final SSLContext sslContext) throws IOException {
+        this(sslContext.getServerSocketFactory().createServerSocket(0, 50, InetAddress.getLoopbackAddress()));
     }
 
     private RawBackend(final ServerSocket socket) {
