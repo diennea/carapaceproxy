@@ -109,6 +109,31 @@ public class Http2PathFormTest {
         verify(0, anyRequestedFor(anyUrl()));
     }
 
+    @Test
+    public void bracketsArePercentEncoded() throws Exception {
+        assertEquals("200 backend", responseFor("/nl/res/1/[ico:v_button]?a[]=1"));
+
+        verify(1, anyRequestedFor(urlEqualTo("/nl/res/1/%5Bico:v_button%5D?a%5B%5D=1")));
+    }
+
+    @Test
+    public void queryWithControlCharactersIsRefused() throws Exception {
+        assertRefusedHere("/a?x=\u0000");
+        assertRefusedHere("/a?x=\u0001");
+        assertRefusedHere("/a?x=\tb");
+
+        verify(0, anyRequestedFor(anyUrl()));
+    }
+
+    @Test
+    public void spaceInTheTargetNeverReachesTheBackend() throws Exception {
+        // Netty closes the stream before Carapace sees the request: this fails if an upgrade starts letting spaces through
+        assertEquals("closed", responseFor("/a?x= b"));
+        assertEquals("closed", responseFor("/a b"));
+
+        verify(0, anyRequestedFor(anyUrl()));
+    }
+
     private void assertRefusedHere(final String path) throws Exception {
         // the backend refuses these paths with a 400 of its own, so the body tells who answered
         final String response = responseFor(path);
@@ -147,6 +172,12 @@ public class Http2PathFormTest {
                             if (end) {
                                 received.complete(response.toString().replaceAll("\\s+", " ").strip());
                             }
+                        }
+
+                        @Override
+                        public void channelInactive(final ChannelHandlerContext ctx) {
+                            // a stream reset or a connection closed without an answer
+                            received.complete("closed");
                         }
                     })
                     .open().sync().getNow();
