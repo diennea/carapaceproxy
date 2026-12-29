@@ -47,6 +47,9 @@ public class SimpleFiltersTest {
         cases.put("/test?param1=noparam", null);
         cases.put("/testnoquerystring", null);
         cases.put("/be/xxx/index.do?sSID=H*90s856faxe0tbq", "H");
+        // a malformed parameter is ignored, the others are still read
+        cases.put("/test?x=%2&sSID=H*29gnay4j68mt9c", "H");
+        cases.put("/test?sSID=%zz", null);
 
         cases.forEach((uri, userId) -> {
             ProxyRequest request = mock(ProxyRequest.class);
@@ -76,6 +79,9 @@ public class SimpleFiltersTest {
         cases.put("/test?param1=noparam", null);
         cases.put("/testnoquerystring", null);
         cases.put("/be/xxx/index.do?sSID=H*90s856faxe0tbq", "H*90s856faxe0tbq");
+        // a malformed parameter is ignored, the others are still read
+        cases.put("/test?promo=50%off&sSID=H*29gnay4j68mt9c", "H*29gnay4j68mt9c");
+        cases.put("/test?sSID=%zz", null);
 
         cases.forEach((uri, sessionId) -> {
             ProxyRequest request = mock(ProxyRequest.class);
