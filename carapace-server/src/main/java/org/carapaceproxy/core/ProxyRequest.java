@@ -180,13 +180,15 @@ public class ProxyRequest implements MatchingContext {
     }
 
     /**
-     * Get the path and the query of the request target, as the client sent them: the backend comes from the mapper, never from the target.
+     * Get the path and the query of the request target, as the client sent them, except for brackets, which are percent-encoded:
+     * the backend comes from the mapper, never from the target.
      *
      * @return the path and query, always starting with {@code /}
      */
     public String getUri() {
         if (uri == null) {
-            uri = pathAndQuery(request.uri());
+            // brackets are not allowed raw in a request target and some backends refuse them
+            uri = pathAndQuery(request.uri()).replace("[", "%5B").replace("]", "%5D");
         }
         return uri;
     }
@@ -203,14 +205,12 @@ public class ProxyRequest implements MatchingContext {
     }
 
     boolean hasMalformedPath() {
-        // the query is left to the backend
+        // only the percent-encoding of the query is left to the backend
         final String pathAndQuery = getUri();
         final int pathEnd = queryStart(pathAndQuery);
         for (int i = 0; i < pathEnd; i++) {
             final char c = pathAndQuery.charAt(i);
-            // C1 controls (0x80-0x9F) are let through: the request line is decoded one byte per char,
-            // so they are the continuation bytes of UTF-8 characters, such as the 0x85 that ends U+0105
-            if (c < ' ' || c == 0x7F) {
+            if (isControlCharacter(c)) {
                 return true;
             }
             if (c == '%' && (i + 2 >= pathEnd || !HexFormat.isHexDigit(pathAndQuery.charAt(i + 1)) || !HexFormat.isHexDigit(pathAndQuery.charAt(i + 2)))) {
@@ -218,6 +218,22 @@ public class ProxyRequest implements MatchingContext {
             }
         }
         return false;
+    }
+
+    boolean hasControlCharacterInQuery() {
+        final String pathAndQuery = getUri();
+        for (int i = queryStart(pathAndQuery); i < pathAndQuery.length(); i++) {
+            if (isControlCharacter(pathAndQuery.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isControlCharacter(final char c) {
+        // C1 controls (0x80-0x9F) are let through: the request line is decoded one byte per char,
+        // so they are the continuation bytes of UTF-8 characters, such as the 0x85 that ends U+0105
+        return c < ' ' || c == 0x7F;
     }
 
     String loggableTarget() {
