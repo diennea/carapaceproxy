@@ -116,10 +116,10 @@ public class AbsoluteFormRequestTargetTest {
     }
 
     @Test
-    public void invalidEscapesAndControlCharactersInThePathAreRefused() throws Exception {
+    public void invalidEscapesInThePathAndControlCharactersAreRefused() throws Exception {
         // the body shows that the proxy answered, not the HTTP/1.1 decoder
         for (final String target : List.of("/a%zz", "/a%", "/a%4", "/a%\u00e9", "http://" + otherAuthority + "/a%zz",
-                "/a\u0000b", "/a\u0001b", "/a\u007Fb")) {
+                "/a\u0000b", "/a\u0001b", "/a\u007Fb", "/a?x=\u0000", "/a?x=\u0001", "/a?x=\u007F", "/a?x=1&y=\u001F")) {
             assertTrue(target, assertAnsweredHere(400, "GET", target).getBodyString().contains("Bad request"));
         }
     }
@@ -134,6 +134,7 @@ public class AbsoluteFormRequestTargetTest {
             assertAnsweredHere(400, "GET", "http://user:secret@" + otherAuthority + "/a%zz?token=secret");
             assertAnsweredHere(400, "GET", "/a\u0001b");
             assertAnsweredHere(400, "GET", "a\u0085");
+            assertAnsweredHere(400, "GET", "/a?token=secret\u0001");
         } finally {
             logger.detachAppender(appender);
         }
@@ -141,7 +142,9 @@ public class AbsoluteFormRequestTargetTest {
         assertTrue(logged, logged.contains("GET http://...@" + otherAuthority + "/a%zz?... from"));
         assertTrue(logged, logged.contains("GET /a\\x01b from"));
         assertTrue(logged, logged.contains("\\x85 from"));
+        assertTrue(logged, logged.contains("control character in the query: GET /a?... from"));
         assertFalse(logged, logged.contains("secret"));
+        assertFalse(logged, logged.contains("\u0001"));
     }
 
     @Test
