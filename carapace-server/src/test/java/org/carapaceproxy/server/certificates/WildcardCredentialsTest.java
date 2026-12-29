@@ -19,8 +19,8 @@
  */
 package org.carapaceproxy.server.certificates;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
 import java.util.Properties;
@@ -28,26 +28,26 @@ import org.carapaceproxy.configstore.ConfigurationStore;
 import org.carapaceproxy.configstore.PropertiesConfigurationStore;
 import org.carapaceproxy.core.RuntimeServerConfiguration;
 import org.carapaceproxy.server.config.ConfigurationNotValidException;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 /**
  * A wildcard ACME certificate needs the Route53 client, so it is rejected when no AWS credentials are set.
  */
-public class WildcardCredentialsTest {
+class WildcardCredentialsTest {
 
     private static final String MISSING_CREDENTIALS = "For ACME wildcards certificates AWS Route53 credentials has to be set";
 
     private final DynamicCertificatesManager manager = new DynamicCertificatesManager(null);
 
     @Test
-    public void testCheckRejectsWildcardWithoutCredentials() throws ConfigurationNotValidException {
+    void checkRejectsWildcardWithoutCredentials() throws ConfigurationNotValidException {
         final var configuration = wildcardConfiguration();
         final var error = assertThrows(ConfigurationNotValidException.class, () -> manager.checkWildcardCredentials(configuration.getCertificates()));
         assertEquals(MISSING_CREDENTIALS, error.getMessage());
     }
 
     @Test
-    public void testReloadRejectsWildcardWithoutCredentials() throws ConfigurationNotValidException {
+    void reloadRejectsWildcardWithoutCredentials() throws ConfigurationNotValidException {
         manager.setConfigurationStore(mock(ConfigurationStore.class));
         final var configuration = wildcardConfiguration();
         final var error = assertThrows(ConfigurationNotValidException.class, () -> manager.reloadConfiguration(configuration));
