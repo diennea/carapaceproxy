@@ -19,17 +19,14 @@
  */
 package org.carapaceproxy.core;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.carapaceproxy.server.config.AcmeProviderConfiguration.DEFAULT_PROVIDER_NAME;
-import static org.hamcrest.CoreMatchers.containsString;
-import static org.hamcrest.CoreMatchers.not;
-import static org.hamcrest.MatcherAssert.assertThat;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.Properties;
 import org.carapaceproxy.configstore.PropertiesConfigurationStore;
+import org.carapaceproxy.server.config.AcmeProviderConfiguration;
 import org.carapaceproxy.server.config.ConfigurationNotValidException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,7 +36,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * Parsing and validation of the runtime configuration.
  */
-public class RuntimeServerConfigurationTest {
+class RuntimeServerConfigurationTest {
 
     private static RuntimeServerConfiguration configure(String... keyValues) throws ConfigurationNotValidException {
         final var props = new Properties();
@@ -53,93 +50,101 @@ public class RuntimeServerConfigurationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"BADPROTO", "HTTP3"})
-    public void rejectsUnsupportedListenerProtocol(String protocol) {
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void rejectsUnsupportedListenerProtocol(String protocol) {
+        assertThatThrownBy(() -> configure(
                 "listener.0.port", "8080",
-                "listener.0.protocol", protocol));
-        assertThat(e.getMessage(), containsString("Invalid value '" + protocol + "' for listener.0.protocol, supported: HTTP11, H2, H2C"));
+                "listener.0.protocol", protocol)).isInstanceOf(ConfigurationNotValidException.class)
+                .hasMessageContaining("Invalid value '" + protocol + "' for listener.0.protocol, supported: HTTP11, H2, H2C");
     }
 
     @Test
-    public void testEmptyConfigurationYieldsValidDefaults() throws Exception {
+    void emptyConfigurationYieldsValidDefaults() throws Exception {
         final var conf = configure();
 
-        assertEquals(8192, conf.getMaxHeaderSize());
-        assertEquals(60000, conf.getIdleTimeout());
-        assertEquals(100000, conf.getMaxLifeTime());
-        assertEquals(300000, conf.getDisposeTimeout());
-        assertEquals(5000, conf.getHealthConnectTimeout());
-        assertEquals(30000L, conf.getWarmupPeriod());
-        assertEquals("yyyy-MM-dd HH:mm:ss.SSS", conf.getAccessLogTimestampFormat());
-        assertTrue(conf.getListeners().isEmpty());
-        assertTrue(conf.getCertificates().isEmpty());
+        assertThat(conf.getMaxHeaderSize()).isEqualTo(8192);
+        assertThat(conf.getIdleTimeout()).isEqualTo(60000);
+        assertThat(conf.getMaxLifeTime()).isEqualTo(100000);
+        assertThat(conf.getDisposeTimeout()).isEqualTo(300000);
+        assertThat(conf.getHealthConnectTimeout()).isEqualTo(5000);
+        assertThat(conf.getWarmupPeriod()).isEqualTo(30000L);
+        assertThat(conf.getAccessLogTimestampFormat()).isEqualTo("yyyy-MM-dd HH:mm:ss.SSS");
+        assertThat(conf.getListeners()).isEmpty();
+        assertThat(conf.getCertificates()).isEmpty();
     }
 
     @ParameterizedTest
     @CsvSource({
-        "connectionsmanager.idletimeout, 0",
-        "connectionsmanager.maxlifetime, 0",
-        "carapace.maxheadersize, 0",
-        "healthmanager.connecttimeout, -1"
+            "connectionsmanager.idletimeout, 0",
+            "connectionsmanager.maxlifetime, 0",
+            "carapace.maxheadersize, 0",
+            "healthmanager.connecttimeout, -1"
     })
-    public void testRejectsNonPositiveNumericConfig(String key, String value) {
-        assertThrows(ConfigurationNotValidException.class, () -> configure(key, value));
+    void rejectsNonPositiveNumericConfig(String key, String value) {
+        assertThatThrownBy(() -> configure(key, value)).isInstanceOf(ConfigurationNotValidException.class)
+                .hasMessageContaining("Invalid value '" + value + "' for " + key);
     }
 
     @Test
-    public void testRejectsNonNumericIntValue() {
-        assertThrows(ConfigurationNotValidException.class,
-                () -> configure("connectionsmanager.disposetimeout", "abc"));
+    void rejectsNonNumericIntValue() {
+        assertThatThrownBy(() -> configure("connectionsmanager.disposetimeout", "abc")).isInstanceOf(ConfigurationNotValidException.class)
+                .hasMessageContaining("Invalid integer value 'abc' for parameter 'connectionsmanager.disposetimeout'");
     }
 
     @Test
-    public void testRejectsInvalidAccessLogTimestampFormat() {
-        assertThrows(ConfigurationNotValidException.class,
-                () -> configure("accesslog.format.timestamp", "'unterminated"));
+    void rejectsInvalidAccessLogTimestampFormat() {
+        assertThatThrownBy(() -> configure("accesslog.format.timestamp", "'unterminated")).isInstanceOf(ConfigurationNotValidException.class)
+                .hasMessageContaining("accesslog.format.timestamp")
+                .hasMessageContaining("Unterminated quote");
     }
 
     @Test
-    public void testRejectsNonWritableLocalCertificatesStorePath() {
-        assertThrows(ConfigurationNotValidException.class, () -> configure(
-                "dynamiccertificatesmanager.localcertificates.store.path", "/nonexistent-carapace-test-dir/certs"));
+    void rejectsNonWritableLocalCertificatesStorePath() {
+        assertThatThrownBy(() -> configure(
+                "dynamiccertificatesmanager.localcertificates.store.path", "/nonexistent-carapace-test-dir/certs")).isInstanceOf(ConfigurationNotValidException.class)
+                .hasMessageContaining("Cannot write local certificates to path");
     }
 
     @Test
-    public void testRejectsInvalidCertificateMode() {
-        assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void rejectsInvalidCertificateMode() {
+        assertThatThrownBy(() -> configure(
                 "certificate.0.hostname", "example.com",
-                "certificate.0.mode", "badmode"));
+                "certificate.0.mode", "badmode")).isInstanceOf(ConfigurationNotValidException.class)
+                .hasMessageContaining("Invalid value of 'badmode' for certificate.0.mode");
     }
 
     @Test
-    public void testRejectsConnectionPoolWithEmptyDomain() {
-        assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void rejectsConnectionPoolWithEmptyDomain() {
+        assertThatThrownBy(() -> configure(
                 "connectionpool.0.id", "p0",
                 "connectionpool.0.enabled", "true",
-                "connectionpool.0.domain", ""));
+                "connectionpool.0.domain", "")).isInstanceOf(ConfigurationNotValidException.class)
+                .hasMessageContaining("domain cannot be empty");
     }
 
     @Test
-    public void testRejectsUnknownFilterType() {
-        assertThrows(ConfigurationNotValidException.class, () -> configure("filter.0.type", "badtype"));
+    void rejectsUnknownFilterType() {
+        assertThatThrownBy(() -> configure("filter.0.type", "badtype")).isInstanceOf(ConfigurationNotValidException.class)
+                .hasMessageContaining("bad filter type 'badtype'");
     }
 
     @Test
-    public void testRejectsSslListenerWithoutDefaultCertificate() {
-        assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void rejectsSslListenerWithoutDefaultCertificate() {
+        assertThatThrownBy(() -> configure(
                 "listener.0.port", "8080",
-                "listener.0.ssl", "true"));
+                "listener.0.ssl", "true")).isInstanceOf(ConfigurationNotValidException.class)
+                .hasMessageContaining("ssl=true")
+                .hasMessageContaining("not configured");
     }
 
     @Test
-    public void testAcceptsValidListenerProtocol() {
-        assertDoesNotThrow(() -> configure(
+    void acceptsValidListenerProtocol() {
+        assertThatCode(() -> configure(
                 "listener.0.port", "8080",
-                "listener.0.protocol", "H2C"));
+                "listener.0.protocol", "H2C")).doesNotThrowAnyException();
     }
 
     @Test
-    public void testConfigureAcmeProviders() throws Exception {
+    void configureAcmeProviders() throws Exception {
         final var config = configure(
                 "acme.1.name", "digicert",
                 "acme.1.url", "https://acme.digicert.com/v2/acme/directory",
@@ -148,144 +153,132 @@ public class RuntimeServerConfigurationTest {
                 "acme.2.name", "pebble",
                 "acme.2.url", "https://localhost:14000/dir"
         );
-        assertEquals(2, config.getAcmeProviders().size());
+        assertThat(config.getAcmeProviders()).hasSize(2);
 
         final var digicert = config.getAcmeProviders().get("digicert");
-        assertEquals("https://acme.digicert.com/v2/acme/directory", digicert.url());
-        assertEquals("my-kid", digicert.kid());
-        assertEquals("my-base64-hmac", digicert.hmac());
-        assertTrue(digicert.hasExternalAccountBinding());
-        assertThat(digicert.toString(), not(containsString(digicert.hmac()))); // the hmac is a secret
+        assertThat(digicert).isEqualTo(new AcmeProviderConfiguration(
+                "digicert", "https://acme.digicert.com/v2/acme/directory", "my-kid", "my-base64-hmac"));
+        assertThat(digicert.hasExternalAccountBinding()).isTrue();
+        assertThat(digicert.toString()).doesNotContain(digicert.hmac()); // the hmac is a secret
 
         final var pebble = config.getAcmeProviders().get("pebble");
-        assertEquals("https://localhost:14000/dir", pebble.url());
-        assertFalse(pebble.hasExternalAccountBinding());
+        assertThat(pebble).isEqualTo(new AcmeProviderConfiguration("pebble", "https://localhost:14000/dir", "", ""));
+        assertThat(pebble.hasExternalAccountBinding()).isFalse();
     }
 
     @Test
-    public void testAcmeProviderWithoutNameIsSkipped() throws Exception {
+    void acmeProviderWithoutNameIsSkipped() throws Exception {
         final var config = configure("acme.1.url", "https://acme.example.com/directory");
-        assertTrue(config.getAcmeProviders().isEmpty());
+        assertThat(config.getAcmeProviders()).isEmpty();
     }
 
     @Test
-    public void testAcmeProviderReservedName() {
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void acmeProviderReservedName() {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
                 "acme.1.name", DEFAULT_PROVIDER_NAME,
                 "acme.1.url", "https://acme.example.com/directory"
-        ));
-        assertThat(e.getMessage(), containsString("built-in"));
+        )).withMessageContaining("for acme.1.name: reserved for the built-in provider");
     }
 
     @Test
-    public void testAcmeProviderInvalidName() {
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void acmeProviderInvalidName() {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
                 "acme.1.name", "Not A Valid Name!",
                 "acme.1.url", "https://acme.example.com/directory"
-        ));
-        assertThat(e.getMessage(), containsString("acme.1.name"));
+        )).withMessageContaining("Invalid value 'Not A Valid Name!' for acme.1.name: must match");
     }
 
     @Test
-    public void testAcmeProviderDuplicateName() {
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void acmeProviderDuplicateName() {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
                 "acme.1.name", "digicert",
                 "acme.1.url", "https://acme.example.com/directory",
                 "acme.2.name", "digicert",
                 "acme.2.url", "https://acme.example.org/directory"
-        ));
-        assertThat(e.getMessage(), containsString("duplicate"));
+        )).withMessageContaining("for acme.2.name: duplicate provider name");
     }
 
     @Test
-    public void testAcmeProviderMissingUrl() {
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void acmeProviderMissingUrl() {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
                 "acme.1.name", "digicert"
-        ));
-        assertThat(e.getMessage(), containsString("url"));
+        )).withMessageContaining("acme.1.: url cannot be empty");
     }
 
     @Test
-    public void testAcmeProviderAcmeUriAccepted() throws Exception {
+    void acmeProviderAcmeUriAccepted() throws Exception {
         final var config = configure(
                 "acme.1.name", "pebble",
                 "acme.1.url", "acme://pebble"
         );
-        assertEquals("acme://pebble", config.getAcmeProviders().get("pebble").url());
+        assertThat(config.getAcmeProviders().get("pebble").url()).isEqualTo("acme://pebble");
     }
 
     @Test
-    public void testAcmeProviderUnknownAcmeUri() {
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void acmeProviderUnknownAcmeUri() {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
                 "acme.1.name", "pebble",
                 "acme.1.url", "acme://pebbel" // typo: no such acme4j provider
-        ));
-        assertThat(e.getMessage(), containsString("acme.1.url"));
+        )).withMessageContaining("Invalid value 'acme://pebbel' for acme.1.url");
     }
 
     @Test
-    public void testAcmeProviderUppercaseSchemeRejected() {
+    void acmeProviderUppercaseSchemeRejected() {
         // acme4j resolves providers by exact scheme match, so accepting HTTPS:// at parse time
         // would only defer the failure to the first login attempt
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
                 "acme.1.name", "digicert",
                 "acme.1.url", "HTTPS://acme.example.com/directory"
-        ));
-        assertThat(e.getMessage(), containsString("scheme"));
+        )).withMessageContaining("for acme.1.url: scheme must be https or acme");
     }
 
     @Test
-    public void testAcmeProviderMalformedUrl() {
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void acmeProviderMalformedUrl() {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
                 "acme.1.name", "digicert",
                 "acme.1.url", "not a valid url"
-        ));
-        assertThat(e.getMessage(), containsString("acme.1.url"));
+        )).withMessageContaining("Invalid value 'not a valid url' for acme.1.url");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ftp://acme.example.com/directory", "http://acme.example.com/directory"})
+    void acmeProviderUnsupportedUrlScheme(String url) {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
+                "acme.1.name", "digicert",
+                "acme.1.url", url
+        )).withMessageContaining("for acme.1.url: scheme must be https or acme");
     }
 
     @Test
-    public void testAcmeProviderUnsupportedUrlScheme() {
-        for (final var url : new String[]{"ftp://acme.example.com/directory", "http://acme.example.com/directory"}) {
-            final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
-                    "acme.1.name", "digicert",
-                    "acme.1.url", url
-            ));
-            assertThat(e.getMessage(), containsString("scheme"));
-        }
-    }
-
-    @Test
-    public void testAcmeProviderInvalidHmac() {
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void acmeProviderInvalidHmac() {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
                 "acme.1.name", "digicert",
                 "acme.1.url", "https://acme.example.com/directory",
                 "acme.1.kid", "my-kid",
                 "acme.1.hmac", "not+valid/base64url!"
-        ));
-        assertThat(e.getMessage(), containsString("base64url"));
+        )).withMessageContaining("acme.1.: hmac is not valid base64url");
     }
 
     @Test
-    public void testAcmeProviderKidWithoutHmac() {
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void acmeProviderKidWithoutHmac() {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
                 "acme.1.name", "digicert",
                 "acme.1.url", "https://acme.example.com/directory",
                 "acme.1.kid", "my-kid"
-        ));
-        assertThat(e.getMessage(), containsString("hmac"));
+        )).withMessageContaining("acme.1.: kid and hmac must be both set");
     }
 
     @Test
-    public void testCertificateDefaultProvider() throws Exception {
+    void certificateDefaultProvider() throws Exception {
         final var config = configure(
                 "certificate.0.hostname", "example.com",
                 "certificate.0.mode", "acme"
         );
-        assertEquals(DEFAULT_PROVIDER_NAME, config.getCertificates().get("example.com").getProvider());
+        assertThat(config.getCertificates().get("example.com").getProvider()).isEqualTo(DEFAULT_PROVIDER_NAME);
     }
 
     @Test
-    public void testCertificateWithCustomProvider() throws Exception {
+    void certificateWithCustomProvider() throws Exception {
         final var config = configure(
                 "acme.1.name", "digicert",
                 "acme.1.url", "https://acme.digicert.com/v2/acme/directory",
@@ -293,23 +286,20 @@ public class RuntimeServerConfigurationTest {
                 "certificate.0.mode", "acme",
                 "certificate.0.provider", "digicert"
         );
-        assertEquals("digicert", config.getCertificates().get("example.com").getProvider());
+        assertThat(config.getCertificates().get("example.com").getProvider()).isEqualTo("digicert");
     }
 
     @Test
-    public void testCertificateWithUnknownProvider() {
-        final var e = assertThrows(ConfigurationNotValidException.class, () -> configure(
+    void certificateWithUnknownProvider() {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure(
                 "certificate.0.hostname", "example.com",
                 "certificate.0.mode", "acme",
                 "certificate.0.provider", "unknown"
-        ));
-        assertThat(e.getMessage(), containsString("certificate.0.provider"));
+        )).withMessageContaining("Invalid value 'unknown' for certificate.0.provider: no such ACME provider");
     }
 
     @Test
-    public void testNegativeAcmeRateLimit() {
-        final var e = assertThrows(ConfigurationNotValidException.class,
-                () -> configure("dynamiccertificatesmanager.ratelimit", "-1"));
-        assertThat(e.getMessage(), containsString("dynamiccertificatesmanager.ratelimit"));
+    void negativeAcmeRateLimit() {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> configure("dynamiccertificatesmanager.ratelimit", "-1")).withMessageContaining("Invalid value '-1' for dynamiccertificatesmanager.ratelimit. The limit cannot be negative");
     }
 }

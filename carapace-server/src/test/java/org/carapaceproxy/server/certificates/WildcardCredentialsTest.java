@@ -19,8 +19,7 @@
  */
 package org.carapaceproxy.server.certificates;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.Mockito.mock;
 
 import java.util.Properties;
@@ -42,16 +41,18 @@ class WildcardCredentialsTest {
     @Test
     void checkRejectsWildcardWithoutCredentials() throws ConfigurationNotValidException {
         final var configuration = wildcardConfiguration();
-        final var error = assertThrows(ConfigurationNotValidException.class, () -> manager.checkWildcardCredentials(configuration.getCertificates()));
-        assertEquals(MISSING_CREDENTIALS, error.getMessage());
+        assertThatExceptionOfType(ConfigurationNotValidException.class)
+                .isThrownBy(() -> manager.checkWildcardCredentials(configuration.getCertificates()))
+                .withMessage(MISSING_CREDENTIALS);
     }
 
     @Test
     void reloadRejectsWildcardWithoutCredentials() throws ConfigurationNotValidException {
         manager.setConfigurationStore(mock(ConfigurationStore.class));
         final var configuration = wildcardConfiguration();
-        final var error = assertThrows(ConfigurationNotValidException.class, () -> manager.reloadConfiguration(configuration));
-        assertEquals(MISSING_CREDENTIALS, error.getMessage());
+        assertThatExceptionOfType(ConfigurationNotValidException.class)
+                .isThrownBy(() -> manager.reloadConfiguration(configuration))
+                .withMessage(MISSING_CREDENTIALS);
     }
 
     private static RuntimeServerConfiguration wildcardConfiguration() throws ConfigurationNotValidException {

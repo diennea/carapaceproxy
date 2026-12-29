@@ -19,16 +19,16 @@
  */
 package org.carapaceproxy.listeners;
 
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.carapaceproxy.server.certificates.DynamicCertificatesManager.DEFAULT_KEYPAIRS_SIZE;
 import static org.carapaceproxy.server.config.NetworkListenerConfiguration.DEFAULT_FORWARDED_STRATEGY;
 import static org.carapaceproxy.server.config.NetworkListenerConfiguration.DEFAULT_SSL_PROTOCOLS;
 import static org.carapaceproxy.server.config.SSLCertificateConfiguration.CertificateMode.STATIC;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static reactor.netty.http.HttpProtocol.HTTP11;
 
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
@@ -68,7 +68,7 @@ public class SSLSNIIT {
     public File tmpDir;
 
     @Test
-    public void testSelectCertWithoutSNI() throws Exception {
+    void selectCertWithoutSNI() throws Exception {
 
         String nonLocalhost = InetAddress.getLocalHost().getCanonicalHostName();
 
@@ -91,7 +91,7 @@ public class SSLSNIIT {
 
             try (RawHttpClient client = new RawHttpClient(nonLocalhost, port, true, nonLocalhost)) {
                 RawHttpClient.HttpResponse resp = client.executeRequest("GET /index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-                assertTrue(resp.toString().contains("it <b>works</b> !!"));
+                assertThat(resp.toString()).contains("it <b>works</b> !!");
                 X509Certificate cert = (X509Certificate) client.getSSLSocket().getSession().getPeerCertificates()[0];
                 System.out.println("acert2: " + cert.getSerialNumber());
             }
@@ -99,7 +99,7 @@ public class SSLSNIIT {
     }
 
     @Test
-    public void testSniSelectsCertificateByNameAndSan() throws Exception {
+    void sniSelectsCertificateByNameAndSan() throws Exception {
         final Certificate fallback = deployCertificate("fallback.p12");
         final Certificate apex = deployCertificate("apex.p12", "example.com", "*.example.com", "*.api.example.com", "mail.example.net");
         final Certificate www = deployCertificate("www.p12", "www.example.com", "example.com");
@@ -110,23 +110,23 @@ public class SSLSNIIT {
                 new SSLCertificateConfiguration("www.example.com", Set.of("EXAMPLE.com"), "www.p12", "", STATIC))) {
             final int port = server.getLocalPort();
 
-            assertEquals(apex, servedCertificate(port, "shop.example.com"));
-            assertEquals(apex, servedCertificate(port, "foo.api.example.com"));
+            assertServedCertificate(port, "shop.example.com", apex);
+            assertServedCertificate(port, "foo.api.example.com", apex);
             // SANs match whatever the case
-            assertEquals(apex, servedCertificate(port, "mail.example.net"));
+            assertServedCertificate(port, "mail.example.net", apex);
             // a wildcard covers a single label
-            assertEquals(fallback, servedCertificate(port, "x.foo.api.example.com"));
+            assertServedCertificate(port, "x.foo.api.example.com", fallback);
             // a SAN its certificate does not cover keeps the default
-            assertEquals(fallback, servedCertificate(port, "stale.example.org"));
+            assertServedCertificate(port, "stale.example.org", fallback);
             // a certificate id wins over another certificate's SAN, whatever the case
-            assertEquals(www, servedCertificate(port, "www.example.com"));
-            assertEquals(apex, servedCertificate(port, "example.com"));
-            assertEquals(fallback, servedCertificate(port, NO_SNI));
+            assertServedCertificate(port, "www.example.com", www);
+            assertServedCertificate(port, "example.com", apex);
+            assertServedCertificate(port, NO_SNI, fallback);
         }
     }
 
     @Test
-    public void testInvalidNameDoesNotBreakListener() throws Exception {
+    void invalidNameDoesNotBreakListener() throws Exception {
         deployCertificate("fallback.p12");
         deployCertificate("bad.p12");
         final Certificate certificate = deployCertificate("ok.p12", "ok.example.com");
@@ -135,7 +135,7 @@ public class SSLSNIIT {
         try (HttpProxyServer server = startSslServer(
                 new SSLCertificateConfiguration("*bad.example.com", null, "bad.p12", "", STATIC),
                 new SSLCertificateConfiguration("ok.example.com", Set.of(""), "ok.p12", "", STATIC))) {
-            assertEquals(certificate, servedCertificate(server.getLocalPort(), "ok.example.com"));
+            assertServedCertificate(server.getLocalPort(), "ok.example.com", certificate);
         }
     }
 
@@ -166,6 +166,10 @@ public class SSLSNIIT {
         return chain[0];
     }
 
+    private static void assertServedCertificate(final int port, final String sniHostname, final Certificate expected) throws Exception {
+        assertThat(servedCertificate(port, sniHostname)).as("certificate served for SNI %s", sniHostname).isEqualTo(expected);
+    }
+
     private static Certificate servedCertificate(final int port, final String sniHostname) throws Exception {
         try (RawHttpClient client = new RawHttpClient("localhost", port, true, sniHostname)) {
             final SSLSession session = client.getSSLSocket().getSession();
@@ -176,7 +180,7 @@ public class SSLSNIIT {
     }
 
     @Test
-    public void testTLSVersion() throws Exception {
+    void tlsVersion() throws Exception {
         String nonLocalhost = InetAddress.getLocalHost().getCanonicalHostName();
         String certificate = TestUtils.deployResource("localhost.p12", tmpDir);
         stubFor(get(urlEqualTo("/index.html"))
@@ -197,9 +201,9 @@ public class SSLSNIIT {
             int port = server.getLocalPort();
             try (RawHttpClient client = new RawHttpClient(nonLocalhost, port, true, nonLocalhost)) {
                 RawHttpClient.HttpResponse resp = client.executeRequest("GET /index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-                assertTrue(resp.toString().contains("it <b>works</b> !!"));
+                assertThat(resp.toString()).contains("it <b>works</b> !!");
                 SSLSession session = client.getSSLSocket().getSession();
-                assertEquals("TLSv1.3", session.getProtocol());
+                assertThat(session.getProtocol()).isEqualTo("TLSv1.3");
             }
         }
 
@@ -213,9 +217,9 @@ public class SSLSNIIT {
                 int port = server.getLocalPort();
                 try (RawHttpClient client = new RawHttpClient(nonLocalhost, port, true, nonLocalhost)) {
                     RawHttpClient.HttpResponse resp = client.executeRequest("GET /index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-                    assertTrue(resp.toString().contains("it <b>works</b> !!"));
+                    assertThat(resp.toString()).contains("it <b>works</b> !!");
                     SSLSession session = client.getSSLSocket().getSession();
-                    assertEquals(proto, session.getProtocol());
+                    assertThat(session.getProtocol()).isEqualTo(proto);
                 }
             }
         }
@@ -228,19 +232,20 @@ public class SSLSNIIT {
             int port = server.getLocalPort();
             try (RawHttpClient client = new RawHttpClient(nonLocalhost, port, true, nonLocalhost)) {
                 RawHttpClient.HttpResponse resp = client.executeRequest("GET /index.html HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
-                assertTrue(resp.toString().contains("it <b>works</b> !!"));
+                assertThat(resp.toString()).contains("it <b>works</b> !!");
                 SSLSession session = client.getSSLSocket().getSession();
-                assertTrue(DEFAULT_SSL_PROTOCOLS.contains(session.getProtocol()));
+                assertThat(DEFAULT_SSL_PROTOCOLS).contains(session.getProtocol());
             }
         }
 
         // wrong ssl protocol version checking
-        TestUtils.assertThrows(ConfigurationNotValidException.class, () -> {
+        assertThatExceptionOfType(ConfigurationNotValidException.class).isThrownBy(() -> {
             try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir)) {
                 server.addCertificate(new SSLCertificateConfiguration(nonLocalhost, null, certificate, "testproxy", STATIC));
                 server.addListener(new NetworkListenerConfiguration(nonLocalhost, 0, true, null, nonLocalhost, Set.of("TLSvWRONG"),
                         128, true, 300, 60, 8, 1000, DEFAULT_FORWARDED_STRATEGY, Set.of(), Set.of(HTTP11), new DefaultChannelGroup(new DefaultEventExecutor())));
             }
-        });
+        })
+                .withMessageContaining("Unsupported SSL Protocols [TLSvWRONG]");
     }
 }
