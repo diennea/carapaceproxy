@@ -27,12 +27,15 @@ import static org.carapaceproxy.server.certificates.DynamicCertificatesManager.D
 import static org.carapaceproxy.server.config.NetworkListenerConfiguration.DEFAULT_FORWARDED_STRATEGY;
 import static org.carapaceproxy.server.config.NetworkListenerConfiguration.DEFAULT_SSL_PROTOCOLS;
 import static org.carapaceproxy.server.config.SSLCertificateConfiguration.CertificateMode.STATIC;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static reactor.netty.http.HttpProtocol.HTTP11;
-import com.github.tomakehurst.wiremock.junit.WireMockRule;
+
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
 import io.netty.channel.group.DefaultChannelGroup;
 import io.netty.util.concurrent.DefaultEventExecutor;
+import java.io.File;
 import java.net.InetAddress;
 import java.nio.file.Files;
 import java.security.KeyPair;
@@ -49,27 +52,27 @@ import org.carapaceproxy.utils.CertificatesUtils;
 import org.carapaceproxy.utils.RawHttpClient;
 import org.carapaceproxy.utils.TestEndpointMapper;
 import org.carapaceproxy.utils.TestUtils;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.shredzone.acme4j.util.KeyPairUtils;
 
 public class SSLSNIIT {
 
     private static final String NO_SNI = null;
 
-    @Rule
-    public WireMockRule wireMockRule = new WireMockRule(0);
+    @RegisterExtension
+    public WireMockExtension wireMockRule = WireMockExtension.newInstance().failOnUnmatchedRequests(true).configureStaticDsl(true).options(WireMockConfiguration.options().port(0)).build();
 
-    @Rule
-    public TemporaryFolder tmpDir = new TemporaryFolder();
+    @TempDir
+    public File tmpDir;
 
     @Test
     public void testSelectCertWithoutSNI() throws Exception {
 
         String nonLocalhost = InetAddress.getLocalHost().getCanonicalHostName();
 
-        String certificate = TestUtils.deployResource("localhost.p12", tmpDir.getRoot());
+        String certificate = TestUtils.deployResource("localhost.p12", tmpDir);
 
         stubFor(get(urlEqualTo("/index.html"))
                 .willReturn(aResponse()
@@ -78,9 +81,9 @@ public class SSLSNIIT {
                         .withHeader("Content-Length", String.valueOf("it <b>works</b> !!".length()))
                         .withBody("it <b>works</b> !!")));
 
-        TestEndpointMapper mapper = new TestEndpointMapper("localhost", wireMockRule.port(), true, false);
+        TestEndpointMapper mapper = new TestEndpointMapper("localhost", wireMockRule.getPort(), true, false);
 
-        try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir.getRoot())) {
+        try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir)) {
             server.addCertificate(new SSLCertificateConfiguration(nonLocalhost, null, certificate, "testproxy", STATIC));
             server.addListener(new NetworkListenerConfiguration(nonLocalhost, 0, true, null, nonLocalhost /* default */, DEFAULT_SSL_PROTOCOLS, 128, true, 300, 60, 8, 1000, DEFAULT_FORWARDED_STRATEGY, Set.of(), Set.of(HTTP11), new DefaultChannelGroup(new DefaultEventExecutor())));
             server.start();
@@ -145,8 +148,8 @@ public class SSLSNIIT {
      * @throws Exception if the server cannot start
      */
     private HttpProxyServer startSslServer(final SSLCertificateConfiguration... certificates) throws Exception {
-        final TestEndpointMapper mapper = new TestEndpointMapper("localhost", wireMockRule.port(), true, false);
-        final HttpProxyServer server = new HttpProxyServer(mapper, tmpDir.getRoot());
+        final TestEndpointMapper mapper = new TestEndpointMapper("localhost", wireMockRule.getPort(), true, false);
+        final HttpProxyServer server = new HttpProxyServer(mapper, tmpDir);
         server.addCertificate(new SSLCertificateConfiguration("*", null, "fallback.p12", "", STATIC));
         for (final SSLCertificateConfiguration certificate : certificates) {
             server.addCertificate(certificate);
@@ -159,7 +162,7 @@ public class SSLSNIIT {
     private Certificate deployCertificate(final String fileName, final String... dnsNames) throws Exception {
         final KeyPair keyPair = KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE);
         final Certificate[] chain = CertificatesTestUtils.generateSampleChain(keyPair, false, dnsNames);
-        Files.write(tmpDir.getRoot().toPath().resolve(fileName), CertificatesUtils.createKeystore(chain, keyPair.getPrivate()));
+        Files.write(tmpDir.toPath().resolve(fileName), CertificatesUtils.createKeystore(chain, keyPair.getPrivate()));
         return chain[0];
     }
 
@@ -175,7 +178,7 @@ public class SSLSNIIT {
     @Test
     public void testTLSVersion() throws Exception {
         String nonLocalhost = InetAddress.getLocalHost().getCanonicalHostName();
-        String certificate = TestUtils.deployResource("localhost.p12", tmpDir.getRoot());
+        String certificate = TestUtils.deployResource("localhost.p12", tmpDir);
         stubFor(get(urlEqualTo("/index.html"))
                 .willReturn(aResponse()
                         .withStatus(200)
@@ -183,10 +186,10 @@ public class SSLSNIIT {
                         .withHeader("Content-Length", String.valueOf("it <b>works</b> !!".length()))
                         .withBody("it <b>works</b> !!")));
 
-        TestEndpointMapper mapper = new TestEndpointMapper("localhost", wireMockRule.port(), true, false);
+        TestEndpointMapper mapper = new TestEndpointMapper("localhost", wireMockRule.getPort(), true, false);
 
         // TLS 1.3 support checking
-        try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir.getRoot())) {
+        try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir)) {
             server.addCertificate(new SSLCertificateConfiguration(nonLocalhost, null, certificate, "testproxy", STATIC));
             server.addListener(new NetworkListenerConfiguration(nonLocalhost, 0, true, null, nonLocalhost, Set.of("TLSv1.3"),
                     128, true, 300, 60, 8, 1000, DEFAULT_FORWARDED_STRATEGY, Set.of(), Set.of(HTTP11), new DefaultChannelGroup(new DefaultEventExecutor())));
@@ -202,7 +205,7 @@ public class SSLSNIIT {
 
         // default ssl protocol version support checking
         for (String proto : DEFAULT_SSL_PROTOCOLS) {
-            try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir.getRoot())) {
+            try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir)) {
                 server.addCertificate(new SSLCertificateConfiguration(nonLocalhost, null, certificate, "testproxy", STATIC));
                 server.addListener(new NetworkListenerConfiguration(nonLocalhost, 0, true, null, nonLocalhost, Set.of(proto),
                         128, true, 300, 60, 8, 1000, DEFAULT_FORWARDED_STRATEGY, Set.of(), Set.of(HTTP11), new DefaultChannelGroup(new DefaultEventExecutor())));
@@ -216,7 +219,7 @@ public class SSLSNIIT {
                 }
             }
         }
-        try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir.getRoot())) {
+        try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir)) {
             server.addCertificate(new SSLCertificateConfiguration(nonLocalhost, null, certificate, "testproxy", STATIC));
             server.addListener(new NetworkListenerConfiguration(nonLocalhost, 0, true, null, nonLocalhost,
                     DEFAULT_SSL_PROTOCOLS,
@@ -233,7 +236,7 @@ public class SSLSNIIT {
 
         // wrong ssl protocol version checking
         TestUtils.assertThrows(ConfigurationNotValidException.class, () -> {
-            try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir.getRoot())) {
+            try (HttpProxyServer server = new HttpProxyServer(mapper, tmpDir)) {
                 server.addCertificate(new SSLCertificateConfiguration(nonLocalhost, null, certificate, "testproxy", STATIC));
                 server.addListener(new NetworkListenerConfiguration(nonLocalhost, 0, true, null, nonLocalhost, Set.of("TLSvWRONG"),
                         128, true, 300, 60, 8, 1000, DEFAULT_FORWARDED_STRATEGY, Set.of(), Set.of(HTTP11), new DefaultChannelGroup(new DefaultEventExecutor())));

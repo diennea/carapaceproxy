@@ -48,12 +48,12 @@ import java.text.SimpleDateFormat;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import javax.net.ssl.SSLContext;
 import lombok.Data;
 import org.carapaceproxy.configstore.ConfigurationStore;
@@ -456,13 +456,28 @@ public class RuntimeServerConfiguration {
                         properties.getInt(prefix + "maxkeepaliverequests", maxKeepAliveRequests),
                         properties.getString(prefix + "forwarded", DEFAULT_FORWARDED_STRATEGY),
                         properties.getValues(prefix + "trustedips", Set.of()),
-                        protocols.isEmpty() ? getDefaultHttpProtocols(ssl) : protocols.stream()
-                                .map(String::toUpperCase)
-                                .map(HttpProtocol::valueOf)
-                                .collect(Collectors.toUnmodifiableSet()),
+                        parseListenerProtocols(protocols, ssl, i),
                         new DefaultChannelGroup(new DefaultEventExecutor())));
             }
         }
+    }
+
+    private Set<HttpProtocol> parseListenerProtocols(Set<String> names, boolean ssl, int listenerIndex) throws ConfigurationNotValidException {
+        if (names.isEmpty()) {
+            return getDefaultHttpProtocols(ssl);
+        }
+        final var protocols = EnumSet.noneOf(HttpProtocol.class);
+        for (final var name : names) {
+            // not HttpProtocol.valueOf, which would also take HTTP3
+            protocols.add(switch (name.toUpperCase()) {
+                case "HTTP11" -> HttpProtocol.HTTP11;
+                case "H2" -> HttpProtocol.H2;
+                case "H2C" -> HttpProtocol.H2C;
+                default -> throw new ConfigurationNotValidException(
+                        "Invalid value '" + name + "' for listener." + listenerIndex + ".protocol, supported: HTTP11, H2, H2C");
+            });
+        }
+        return Set.copyOf(protocols);
     }
 
     private void configureFilters(ConfigurationStore properties) throws ConfigurationNotValidException {

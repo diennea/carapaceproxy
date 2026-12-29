@@ -21,6 +21,7 @@ package org.carapaceproxy.cluster.impl;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
@@ -33,14 +34,14 @@ import org.apache.curator.test.InstanceSpec;
 import org.apache.curator.test.TestingServer;
 import org.carapaceproxy.cluster.GroupMembershipHandler;
 import org.carapaceproxy.utils.TestUtils;
-import org.junit.AfterClass;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertTrue;
-import org.junit.BeforeClass;
-import org.junit.ClassRule;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  *
@@ -48,11 +49,11 @@ import org.junit.rules.TemporaryFolder;
  */
 public class ZookKeeperACLIT {
 
-    @ClassRule
-    public static TemporaryFolder folder = new TemporaryFolder();
+    @TempDir
+    public static File folder;
 
-    @Rule
-    public TemporaryFolder tmpDir = new TemporaryFolder();
+    @TempDir
+    public File tmpDir;
     String peerId1 = "p1";
     String peerId2 = "p2";
     String peerId3 = "p3";
@@ -60,7 +61,7 @@ public class ZookKeeperACLIT {
     /**
      *
      */
-    @BeforeClass
+    @BeforeAll
     public static void setUpEnvironment() {
         File file = new File("src/test/resources/jaas/test_jaas.conf");
         System.setProperty("java.security.auth.login.config", file.getAbsolutePath());
@@ -73,7 +74,7 @@ public class ZookKeeperACLIT {
      * @throws InterruptedException
      * @throws IOException
      */
-    @AfterClass
+    @AfterAll
     public static void cleanUpEnvironment() throws InterruptedException, IOException {
         System.clearProperty("java.security.auth.login.config");
         Configuration.getConfiguration().refresh();
@@ -84,7 +85,7 @@ public class ZookKeeperACLIT {
         Map<String, Object> customProperties = new HashMap<>();
         customProperties.put("authProvider.1", "org.apache.zookeeper.server.auth.SASLAuthenticationProvider");
         InstanceSpec def = InstanceSpec.newInstanceSpec();
-        InstanceSpec ss = new InstanceSpec(folder.newFolder(), def.getPort(), def.getElectionPort(),
+        InstanceSpec ss = new InstanceSpec(Files.createTempDirectory(folder.toPath(), "junit").toFile(), def.getPort(), def.getElectionPort(),
                 def.getQuorumPort(), false /*deleteDataDirectoryOnClose*/, def.getServerId(),
                 def.getTickTime(), def.getMaxClientCnxns(), customProperties, def.getHostname());
 
@@ -118,17 +119,13 @@ public class ZookKeeperACLIT {
                 });
 
                 peer1.fireEvent("foo", null);
-                TestUtils.waitForCondition(() -> {
-                    return eventFired2.get() >= 1;
-                }, 100);
+                TestUtils.waitForCondition(() -> eventFired2.get() >= 1, 100);
                 assertTrue(eventFired2.get() >= 1);
                 assertTrue(dataRes2.isEmpty());
                 eventFired2.set(0);
 
                 peer1.fireEvent("foo", Map.of("data", "mydata"));
-                TestUtils.waitForCondition(() -> {
-                    return eventFired2.get() >= 1;
-                }, 100);
+                TestUtils.waitForCondition(() -> eventFired2.get() >= 1, 100);
                 assertTrue(eventFired2.get() >= 1);
                 assertTrue(dataRes2.get("data").equals("mydata"));
                 eventFired2.set(0);
@@ -154,10 +151,8 @@ public class ZookKeeperACLIT {
                     });
 
                     peer1.fireEvent("foo", null);
-                    TestUtils.waitForCondition(() -> {
-                        return (eventFired2.get() >= 1
-                                && eventFired3.get() >= 1);
-                    }, 100);
+                    TestUtils.waitForCondition(() -> (eventFired2.get() >= 1
+                                && eventFired3.get() >= 1), 100);
                     assertTrue(eventFired2.get() >= 1);
                     assertTrue(dataRes2.isEmpty());
                     eventFired2.set(0);
@@ -166,10 +161,8 @@ public class ZookKeeperACLIT {
                     eventFired3.set(0);
 
                     peer1.fireEvent("foo", Map.of("data", "mydata"));
-                    TestUtils.waitForCondition(() -> {
-                        return (eventFired2.get() >= 1
-                                && eventFired3.get() >= 1);
-                    }, 100);
+                    TestUtils.waitForCondition(() -> (eventFired2.get() >= 1
+                                && eventFired3.get() >= 1), 100);
                     assertTrue(eventFired2.get() >= 1);
                     assertTrue(dataRes2.get("data").equals("mydata"));
                     eventFired2.set(0);

@@ -19,6 +19,7 @@
  */
 package org.carapaceproxy.server.certificates;
 
+import static org.carapaceproxy.server.config.AcmeProviderConfiguration.DEFAULT_PROVIDER_NAME;
 import static org.carapaceproxy.configstore.ConfigurationStoreUtils.base64EncodeCertificateChain;
 import static org.carapaceproxy.server.certificates.DynamicCertificateState.AVAILABLE;
 import static org.carapaceproxy.server.certificates.DynamicCertificateState.DNS_CHALLENGE_WAIT;
@@ -30,14 +31,13 @@ import static org.carapaceproxy.server.certificates.DynamicCertificateState.VERI
 import static org.carapaceproxy.server.certificates.DynamicCertificateState.VERIFYING;
 import static org.carapaceproxy.server.certificates.DynamicCertificateState.WAITING;
 import static org.carapaceproxy.server.certificates.DynamicCertificatesManager.DEFAULT_KEYPAIRS_SIZE;
-import static org.carapaceproxy.server.config.AcmeProviderConfiguration.DEFAULT_PROVIDER_NAME;
 import static org.carapaceproxy.utils.CertificatesTestUtils.generateSampleChain;
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -64,8 +64,6 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import junitparams.JUnitParamsRunner;
-import junitparams.Parameters;
 import org.carapaceproxy.cluster.GroupMembershipHandler;
 import org.carapaceproxy.cluster.impl.NullGroupMembershipHandler;
 import org.carapaceproxy.configstore.CertificateData;
@@ -75,8 +73,10 @@ import org.carapaceproxy.configstore.PropertiesConfigurationStore;
 import org.carapaceproxy.core.HttpProxyServer;
 import org.carapaceproxy.core.Listeners;
 import org.carapaceproxy.core.RuntimeServerConfiguration;
-import org.junit.Test;
-import org.junit.runner.RunWith;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.shredzone.acme4j.Certificate;
 import org.shredzone.acme4j.Login;
 import org.shredzone.acme4j.Order;
@@ -86,18 +86,17 @@ import org.shredzone.acme4j.challenge.Challenge;
 import org.shredzone.acme4j.challenge.Dns01Challenge;
 import org.shredzone.acme4j.challenge.Http01Challenge;
 import org.shredzone.acme4j.connector.Connection;
-import org.shredzone.acme4j.Problem;
 import org.shredzone.acme4j.exception.AcmeException;
 import org.shredzone.acme4j.exception.AcmeNetworkException;
 import org.shredzone.acme4j.toolbox.JSON;
 import org.shredzone.acme4j.util.KeyPairUtils;
+import org.shredzone.acme4j.Problem;
 
 /**
  * Test for DynamicCertificatesManager.
  *
  * @author paolo.venturi
  */
-@RunWith(JUnitParamsRunner.class)
 public class DynamicCertificatesManagerIT {
 
     static {
@@ -109,26 +108,26 @@ public class DynamicCertificatesManagerIT {
 
     protected static final int MAX_ATTEMPTS = 7;
 
-    @Test
-    @Parameters({
-        "challenge_null,true",
-        "challenge_null,false",
-        "challenge_status_invalid,true",
-        "challenge_status_invalid,false",
-        "challenge_status_invalid_with_detail,true",
-        "challenge_status_invalid_with_detail,false",
-        "order_already_valid,true",
-        "order_already_valid,false",
-        "order_finalization_error,true",
-        "order_finalization_error,false",
-        "order_finalization_transient,true",
-        "order_finalization_transient,false",
-        "order_response_error,true",
-        "order_response_error,false",
-        "available_to_expired,true",
-        "available_to_expired,false",
-        "all_ok,true",
-        "all_ok,false"
+    @ParameterizedTest
+    @CsvSource({
+            "challenge_null,true",
+            "challenge_null,false",
+            "challenge_status_invalid,true",
+            "challenge_status_invalid,false",
+            "challenge_status_invalid_with_detail,true",
+            "challenge_status_invalid_with_detail,false",
+            "order_already_valid,true",
+            "order_already_valid,false",
+            "order_finalization_error,true",
+            "order_finalization_error,false",
+            "order_finalization_transient,true",
+            "order_finalization_transient,false",
+            "order_response_error,true",
+            "order_response_error,false",
+            "available_to_expired,true",
+            "available_to_expired,false",
+            "all_ok,true",
+            "all_ok,false"
     })
     public void testCertificateSimpleStateManagement(String runCase, boolean maxedOutTrials) throws Exception {
         // ACME mocking
@@ -340,17 +339,17 @@ public class DynamicCertificatesManagerIT {
         assertEquals(expectedCycleCount, dCMan.getCertificateDataForDomain(domain).getAttemptsCount());
     }
 
-    @Test
+    @ParameterizedTest
     // A) record not created -> request failed
     // B) record created but not ready -> request failed after LIMIT attempts
     // C) record created and ready -> VERIFYING
     // D) challenge verified -> record deleted
     // E) challenge failed -> record deleted
-    @Parameters({
-        "challenge_creation_failed",
-        "challenge_check_limit_expired",
-        "challenge_failed",
-        "challenge_verified",
+    @CsvSource({
+            "challenge_creation_failed",
+            "challenge_check_limit_expired",
+            "challenge_failed",
+            "challenge_verified",
     })
     public void testWildcardCertificateStateManagement(String runCase) throws Exception {
         final var domain = "*.localhost";
@@ -463,13 +462,13 @@ public class DynamicCertificatesManagerIT {
         }
     }
 
-    @Test
+    @ParameterizedTest
     // A) record not created -> request failed
     // B) record created but not ready -> request failed after LIMIT attempts
     // C) record created and ready -> VERIFYING
     // D) challenge verified -> record deleted
     // E) challenge failed -> record deleted
-    @Parameters({
+    @CsvSource({
             "challenge_creation_failed",
             "challenge_check_limit_expired",
             "challenge_failed",
@@ -605,9 +604,9 @@ public class DynamicCertificatesManagerIT {
         }
     }
 
-    @Test
-    @Parameters({
-        "localhost-no-ip-check", "localhost-ip-check-partial", "localhost-ip-check-full"
+    @ParameterizedTest
+    @CsvSource({
+            "localhost-no-ip-check", "localhost-ip-check-partial", "localhost-ip-check-full"
     })
     public void testDomainReachabilityCheck(String domainCase) throws Exception {
         final var domain = "localhost";
@@ -690,8 +689,9 @@ public class DynamicCertificatesManagerIT {
         }
     }
 
+
     @Test
-    public void testCertificateProviderRouting() throws Exception {
+    void certificateProviderRouting() throws Exception {
         // one mocked ACME client per provider
         ACMEClient letsencryptClient = mock(ACMEClient.class);
         ACMEClient customClient = mock(ACMEClient.class);
@@ -750,9 +750,9 @@ public class DynamicCertificatesManagerIT {
                 .createOrderForDomain(eq(new CertificateData("le.local", null, WAITING).getNames()));
     }
 
-    @Test
-    @Parameters({"stale", "transient", "store"})
-    public void testPendingOrderPollFailure(String failureCase) throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"stale", "transient", "store"})
+    void pendingOrderPollFailure(String failureCase) throws Exception {
         // ACME mocking: the pending order cannot be polled back from the CA
         ACMEClient ac = mock(ACMEClient.class);
         Login login = mock(Login.class);
@@ -863,8 +863,8 @@ public class DynamicCertificatesManagerIT {
         return store;
     }
 
-    @Test
-    @Parameters({"0", "2"})
+    @ParameterizedTest
+    @CsvSource({"0", "2"})
     public void testAcmeStepsPerRunAreCapped(int rateLimit) throws Exception {
         final var domains = List.of("localhost1", "localhost2", "localhost3");
         final var props = acmeCertificates(domains);
@@ -900,8 +900,8 @@ public class DynamicCertificatesManagerIT {
         assertCertificateState(domain, VERIFIED, 0, man);
     }
 
-    @Test
-    @Parameters({"creation, false", "verification, false", "verification, true"})
+    @ParameterizedTest
+    @CsvSource({"creation, false", "verification, false", "verification, true"})
     public void testFailedAttemptCleansUpChallenges(String step, boolean transientFailure) throws Exception {
         final var domain = "localhost";
         final var store = waitingCertificatesStore(List.of(domain));

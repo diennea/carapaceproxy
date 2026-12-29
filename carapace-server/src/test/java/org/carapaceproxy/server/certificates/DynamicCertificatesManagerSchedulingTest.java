@@ -19,7 +19,7 @@
  */
 package org.carapaceproxy.server.certificates;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -33,8 +33,7 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import org.carapaceproxy.configstore.ConfigurationStore;
 import org.carapaceproxy.core.RuntimeServerConfiguration;
-import org.carapaceproxy.server.config.ConfigurationNotValidException;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 /**
  * Reconfiguring the execution period from an initial value of '0' to > 0. Because of the zero period the manager never
@@ -42,10 +41,10 @@ import org.junit.Test;
  *
  * @author paolo
  */
-public class DynamicCertificatesManagerSchedulingTest {
+class DynamicCertificatesManagerSchedulingTest {
 
     @Test
-    public void testDynamicCertificatesManagerExecution() throws ConfigurationNotValidException {
+    void dynamicCertificatesManagerExecution() throws Exception {
         RuntimeServerConfiguration config = new RuntimeServerConfiguration();
         ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
         when(scheduler.scheduleWithFixedDelay(any(Runnable.class), anyLong(), anyLong(), any(TimeUnit.class))).thenReturn(mock(ScheduledFuture.class));
