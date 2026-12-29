@@ -95,8 +95,20 @@
     <properties>
         <!-- Keeps @{argLine} resolvable when JaCoCo does not run -->
         <argLine></argLine>
-        <!-- Empty by default; carapace-server overrides it to attach the Mockito java agent. -->
+        <!-- Empty here; carapace-server overrides it with the Mockito agent -->
         <mockito.agent></mockito.agent>
+        <!-- Shared by Surefire and Failsafe, which does not inherit Surefire config -->
+        <test.jvm.args>
+            @{argLine}
+            ${mockito.agent}
+            --add-opens java.base/java.io=ALL-UNNAMED
+            --add-opens java.base/java.lang=ALL-UNNAMED
+            --add-opens java.base/java.util=ALL-UNNAMED
+            --add-opens java.base/java.util.concurrent=ALL-UNNAMED
+            --add-opens java.logging/java.util.logging=ALL-UNNAMED
+            --add-opens java.rmi/sun.rmi.transport=ALL-UNNAMED
+            --add-opens java.xml/jdk.xml.internal=ALL-UNNAMED
+        </test.jvm.args>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Fixed archive timestamps for reproducible builds; the release plugin updates it at every release -->
         <project.build.outputTimestamp>2026-09-24T00:00:00Z</project.build.outputTimestamp>
@@ -139,6 +151,8 @@
         <libs.lombok>1.18.32</libs.lombok>
         <libs.spotbugs>4.10.3</libs.spotbugs>
         <libs.spotbugs.plugin>4.10.3.0</libs.spotbugs.plugin>
+        <!-- Shared by the Surefire and Failsafe plugins, which are released together -->
+        <libs.surefire.plugin>3.5.1</libs.surefire.plugin>
         <libs.protobuf>3.25.5</libs.protobuf>
 
         <!-- test dependecies -->
@@ -365,21 +379,22 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <version>3.5.1</version>
+                    <version>${libs.surefire.plugin}</version>
+                    <configuration>
+                        <!-- Unit tests share a JVM; the ITs below keep one fork per class -->
+                        <reuseForks>true</reuseForks>
+                        <trimStackTrace>false</trimStackTrace>
+                        <argLine>${test.jvm.args}</argLine>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-failsafe-plugin</artifactId>
+                    <version>${libs.surefire.plugin}</version>
                     <configuration>
                         <reuseForks>false</reuseForks>
                         <trimStackTrace>false</trimStackTrace>
-                        <argLine>
-                            @{argLine}
-                            ${mockito.agent}
-                            --add-opens java.base/java.io=ALL-UNNAMED
-                            --add-opens java.base/java.lang=ALL-UNNAMED
-                            --add-opens java.base/java.util=ALL-UNNAMED
-                            --add-opens java.base/java.util.concurrent=ALL-UNNAMED
-                            --add-opens java.logging/java.util.logging=ALL-UNNAMED
-                            --add-opens java.rmi/sun.rmi.transport=ALL-UNNAMED
-                            --add-opens java.xml/jdk.xml.internal=ALL-UNNAMED
-                        </argLine>
+                        <argLine>${test.jvm.args}</argLine>
                     </configuration>
                 </plugin>
                 <plugin>
