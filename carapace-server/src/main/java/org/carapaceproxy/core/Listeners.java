@@ -19,7 +19,6 @@
  */
 package org.carapaceproxy.core;
 
-import static reactor.netty.ConnectionObserver.State.CONNECTED;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.epoll.Epoll;
@@ -250,11 +249,6 @@ public class Listeners {
                     CURRENT_CONNECTED_CLIENTS_GAUGE.inc();
                     conn.channel().closeFuture().addListener(e -> CURRENT_CONNECTED_CLIENTS_GAUGE.dec());
                     config.group().add(conn.channel());
-                })
-                .childObserve((connection, state) -> {
-                    if (state == CONNECTED) {
-                        UriCleanerHandler.INSTANCE.addToPipeline(connection.channel());
-                    }
                 })
                 .httpRequestDecoder(option -> option.maxHeaderSize(currentConfiguration.getMaxHeaderSize()))
                 .handle((request, response) -> { // Custom request-response handling

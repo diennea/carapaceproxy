@@ -110,6 +110,13 @@ public class Http2PathFormTest {
     }
 
     @Test
+    public void bracketsArePercentEncoded() throws Exception {
+        assertEquals("200 backend", responseFor("/nl/res/1/[ico:v_button]?a[]=1"));
+
+        verify(1, anyRequestedFor(urlEqualTo("/nl/res/1/%5Bico:v_button%5D?a%5B%5D=1")));
+    }
+
+    @Test
     public void queryWithControlCharactersIsRefused() throws Exception {
         assertRefusedHere("/a?x=\u0000");
         assertRefusedHere("/a?x=\u0001");
