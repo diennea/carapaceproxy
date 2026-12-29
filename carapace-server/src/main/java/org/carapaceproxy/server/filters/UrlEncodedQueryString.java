@@ -238,6 +238,8 @@ public class UrlEncodedQueryString {
      * The result of calling this method with a string that is not
      * <code>www-form-urlencoded</code> (eg. passing an entire URI, not just its
      * query string) will likely be mismatched parameter names.
+     * <p>
+     * A parameter with an invalid percent-encoding, such as <code>x=%2</code>, is skipped.
      *
      * @param query query string to be parsed
      */
@@ -879,6 +881,8 @@ public class UrlEncodedQueryString {
                 }
 
                 appendOrSet(name, value, true);
+            } catch (IllegalArgumentException e) {
+                // an invalid percent-encoding: the parameter is skipped, the query still reaches the backend as received
             } catch (UnsupportedEncodingException e) {
                 // Should never happen. UTF-8 should always be available
                 // according to Java spec
