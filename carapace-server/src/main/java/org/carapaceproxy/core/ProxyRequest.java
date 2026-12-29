@@ -180,13 +180,15 @@ public class ProxyRequest implements MatchingContext {
     }
 
     /**
-     * Get the path and the query of the request target, as the client sent them: the backend comes from the mapper, never from the target.
+     * Get the path and the query of the request target, as the client sent them, except for brackets, which are percent-encoded:
+     * the backend comes from the mapper, never from the target.
      *
      * @return the path and query, always starting with {@code /}
      */
     public String getUri() {
         if (uri == null) {
-            uri = pathAndQuery(request.uri());
+            // brackets are not allowed raw in a request target and some backends refuse them
+            uri = pathAndQuery(request.uri()).replace("[", "%5B").replace("]", "%5D");
         }
         return uri;
     }
