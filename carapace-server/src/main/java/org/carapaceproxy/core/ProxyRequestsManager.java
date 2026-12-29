@@ -206,6 +206,11 @@ public class ProxyRequestsManager implements AutoCloseable {
                     request.getMethod(), request.loggableTarget(), request.getRemoteAddress());
             return true;
         }
+        if (request.hasControlCharacterInQuery()) {
+            LOGGER.info("Refused request target, with a control character in the query: {} {} from {}",
+                    request.getMethod(), request.loggableTarget(), request.getRemoteAddress());
+            return true;
+        }
         return false;
     }
 
