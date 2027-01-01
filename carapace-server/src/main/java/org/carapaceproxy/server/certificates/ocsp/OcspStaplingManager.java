@@ -27,6 +27,7 @@ import java.net.URI;
 import java.security.GeneralSecurityException;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
+import java.util.Collection;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
@@ -89,7 +90,6 @@ public class OcspStaplingManager implements Runnable {
             scheduledFuture.cancel(true);
         }
         period = configuration.getOcspStaplingManagerPeriod();
-        ocspChecks.clear();
         if (scheduledFuture != null || started) {
             start();
         }
@@ -222,6 +222,15 @@ public class OcspStaplingManager implements Runnable {
 
     public void addCertificateForStapling(Certificate[] chain) {
         ocspChecks.putIfAbsent(chain[0], new OcspCheck(chain, null));
+    }
+
+    /**
+     * Forgets the certificates that no listener serves anymore, keeping the responses of the others.
+     *
+     * @param served the certificates the running listeners ask OCSP responses for
+     */
+    public void retainCertificates(final Collection<Certificate> served) {
+        ocspChecks.keySet().retainAll(served);
     }
 
     public byte[] getOcspResponseForCertificate(Certificate cert) throws IOException {
