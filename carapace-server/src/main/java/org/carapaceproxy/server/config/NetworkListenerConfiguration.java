@@ -22,9 +22,6 @@ package org.carapaceproxy.server.config;
 import static reactor.netty.http.HttpProtocol.H2;
 import static reactor.netty.http.HttpProtocol.H2C;
 import static reactor.netty.http.HttpProtocol.HTTP11;
-import io.netty.channel.group.ChannelGroup;
-import io.netty.channel.group.DefaultChannelGroup;
-import io.netty.util.concurrent.DefaultEventExecutor;
 import java.util.Set;
 import org.carapaceproxy.core.EndpointKey;
 import org.carapaceproxy.core.ForwardedStrategies;
@@ -48,8 +45,7 @@ public record NetworkListenerConfiguration(
         int maxKeepAliveRequests,
         String forwardedStrategy,
         Set<String> trustedIps,
-        Set<HttpProtocol> protocols,
-        ChannelGroup group
+        Set<HttpProtocol> protocols
 ) {
 
     public static final Set<String> DEFAULT_SSL_PROTOCOLS = Set.of("TLSv1.2", "TLSv1.3");
@@ -125,8 +121,7 @@ public record NetworkListenerConfiguration(
                 DEFAULT_MAX_KEEP_ALIVE_REQUESTS,
                 DEFAULT_FORWARDED_STRATEGY,
                 Set.of(),
-                protocols,
-                new DefaultChannelGroup(new DefaultEventExecutor()));
+                protocols);
     }
 
     public static NetworkListenerConfiguration withDefault(
@@ -156,8 +151,7 @@ public record NetworkListenerConfiguration(
                 maxKeepAliveRequests,
                 DEFAULT_FORWARDED_STRATEGY,
                 Set.of(),
-                getDefaultHttpProtocols(ssl),
-                new DefaultChannelGroup(new DefaultEventExecutor()));
+                getDefaultHttpProtocols(ssl));
     }
 
     /**
@@ -182,8 +176,7 @@ public record NetworkListenerConfiguration(
                 DEFAULT_MAX_KEEP_ALIVE_REQUESTS,
                 DEFAULT_FORWARDED_STRATEGY,
                 Set.of(),
-                protocols,
-                new DefaultChannelGroup(new DefaultEventExecutor()));
+                protocols);
     }
 
     public static Set<HttpProtocol> getDefaultHttpProtocols(final boolean ssl) {

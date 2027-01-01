@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import jdk.net.ExtendedSocketOptions;
 import org.carapaceproxy.server.config.ConfigurationNotValidException;
 import org.carapaceproxy.server.config.NetworkListenerConfiguration;
@@ -99,7 +100,7 @@ public class Listeners {
         return listeningChannels;
     }
 
-    public void start() throws InterruptedException, ConfigurationNotValidException {
+    public synchronized void start() throws InterruptedException, ConfigurationNotValidException {
         started = true;
         reloadConfiguration(currentConfiguration);
     }
@@ -111,46 +112,50 @@ public class Listeners {
      * @throws InterruptedException if it is interrupted while starting or stopping a listener
      * @see #reloadCurrentConfiguration()
      */
-    void reloadConfiguration(final RuntimeServerConfiguration newConfiguration) throws InterruptedException, ConfigurationNotValidException {
+    synchronized void reloadConfiguration(final RuntimeServerConfiguration newConfiguration) throws InterruptedException, ConfigurationNotValidException {
         if (!started) {
             this.currentConfiguration = newConfiguration;
             return;
         }
         // Clear cached ssl contexts
         sslContexts.clear();
-        final boolean certificatesChanged = !newConfiguration.getCertificates().equals(currentConfiguration.getCertificates());
+        // taken before any keystore is loaded: data changing meanwhile shows up as a difference at the next reload
+        final Map<String, String> keystoreDigests = ListeningChannel.keystoreDigests(newConfiguration, parent);
 
         // stop dropped listeners, start new one
         final List<EndpointKey> listenersToStop = new ArrayList<>();
         final List<EndpointKey> listenersToRestart = new ArrayList<>();
         for (final Map.Entry<EndpointKey, ListeningChannel> channel : listeningChannels.entrySet()) {
             final EndpointKey hostPort = channel.getKey();
-            final NetworkListenerConfiguration actualListenerConfig = currentConfiguration.getListener(hostPort);
-            final NetworkListenerConfiguration newConfigurationForListener = newConfiguration.getListener(hostPort);
-            // Certificate-only reload: the dynamic-certificate manager re-applies the current configuration
-            // (same object reference) after a certificate changes. Every SSL listener serves the full
-            // certificate set via SNI (see ListeningChannel#sslContexts), so there is no per-listener subset
-            // to narrow to — any certificate change rebinds every SSL listener.
-            final boolean isReloadCertificate = newConfiguration == currentConfiguration 
-                    && newConfigurationForListener != null 
-                    && newConfigurationForListener.ssl();
+            final ListeningChannel listener = channel.getValue();
+            // with a port offset the running listeners are kept by the port they bound, the configuration by the configured one
+            final EndpointKey configuredKey = listener.getConfig().getKey();
+            final NetworkListenerConfiguration newConfigurationForListener = newConfiguration.getListener(configuredKey);
             if (newConfigurationForListener == null) {
                 LOG.info("listener: {} is to be shut down", hostPort);
                 listenersToStop.add(hostPort);
-            } else if (certificatesChanged
-                    || isReloadCertificate
-                    || !newConfigurationForListener.equals(actualListenerConfig)
-                    || newConfiguration.getResponseCompressionThreshold() != currentConfiguration.getResponseCompressionThreshold()
-                    || newConfiguration.getMaxHeaderSize() != currentConfiguration.getMaxHeaderSize()) {
-                LOG.info("listener: {} is to be restarted", hostPort);
-                listenersToRestart.add(hostPort);
+                continue;
             }
-            channel.getValue().clear();
+            // compared with what the listener was built from, not with the last configuration applied, which can fail before it gets here
+            final RuntimeServerConfiguration builtFrom = listener.getServerConfiguration();
+            final boolean configurationChanged = !newConfigurationForListener.equals(listener.getConfig())
+                    || !newConfiguration.getCertificates().equals(builtFrom.getCertificates())
+                    || newConfiguration.getResponseCompressionThreshold() != builtFrom.getResponseCompressionThreshold()
+                    || newConfiguration.getMaxHeaderSize() != builtFrom.getMaxHeaderSize()
+                    || newConfigurationForListener.ssl() && newConfiguration.isOcspEnabled() != builtFrom.isOcspEnabled();
+            // the data of a certificate can change while the configuration does not: an upload, a renewal, a restore
+            final boolean certificateDataChanged = newConfigurationForListener.ssl()
+                    && !keystoreDigests.equals(listener.getKeystoreDigests());
+            if (configurationChanged || certificateDataChanged) {
+                LOG.info("listener: {} is to be restarted (configuration changed: {}, certificate data changed: {})",
+                        hostPort, configurationChanged, certificateDataChanged);
+                listenersToRestart.add(configuredKey);
+            }
         }
         final List<EndpointKey> listenersToStart = new ArrayList<>();
         for (final NetworkListenerConfiguration config : newConfiguration.getListeners()) {
             final EndpointKey key = config.getKey();
-            if (!listeningChannels.containsKey(key)) {
+            if (listeningChannels.values().stream().noneMatch(listener -> listener.getConfig().getKey().equals(key))) {
                 LOG.info("listener: {} is to be started", key);
                 listenersToStart.add(key);
             }
@@ -174,9 +179,8 @@ public class Listeners {
             for (final EndpointKey hostPort : listenersToRestart) {
                 LOG.info("Restart {}", hostPort);
                 try {
-                    stopListener(hostPort);
                     final var newConfigurationForListener = currentConfiguration.getListener(hostPort);
-                    bootListener(newConfigurationForListener);
+                    bootListener(newConfigurationForListener, keystoreDigests);
                 } catch (final ConfigurationNotValidException | RuntimeException ex) {
                     LOG.error("Failed to restart listener {}", hostPort, ex);
                 }
@@ -186,7 +190,7 @@ public class Listeners {
                 LOG.info("Starting {}", hostPort);
                 try {
                     final var newConfigurationForListener = currentConfiguration.getListener(hostPort);
-                    bootListener(newConfigurationForListener);
+                    bootListener(newConfigurationForListener, keystoreDigests);
                 } catch (final ConfigurationNotValidException | RuntimeException ex) {
                     LOG.error("Failed to start listener {}", hostPort, ex);
                 }
@@ -195,6 +199,11 @@ public class Listeners {
             Thread.currentThread().interrupt();
             throw stopMe;
         }
+
+        // the OCSP manager keeps its certificates across reloads: forget the ones no running listener staples
+        parent.getOcspStaplingManager().retainCertificates(listeningChannels.values().stream()
+                .flatMap(listener -> listener.getStapledCertificates().stream())
+                .collect(Collectors.toSet()));
     }
 
     private void stopListener(EndpointKey hostPort) throws InterruptedException {
@@ -204,8 +213,8 @@ public class Listeners {
         }
     }
 
-    private void bootListener(final NetworkListenerConfiguration config) throws InterruptedException, ConfigurationNotValidException {
-        final ListeningChannel listeningChannel = new ListeningChannel(basePath, currentConfiguration, parent, sslContexts, config);
+    private void bootListener(final NetworkListenerConfiguration config, final Map<String, String> keystoreDigests) throws InterruptedException, ConfigurationNotValidException {
+        final ListeningChannel listeningChannel = new ListeningChannel(basePath, currentConfiguration, parent, sslContexts, config, keystoreDigests);
         final EndpointKey hostPort = listeningChannel.getHostPort();
         LOG.info("Starting listener at {}:{} ssl:{}", hostPort.host(), hostPort.port(), config.ssl());
 
@@ -251,7 +260,7 @@ public class Listeners {
                 .doOnConnection(conn -> {
                     CURRENT_CONNECTED_CLIENTS_GAUGE.inc();
                     conn.channel().closeFuture().addListener(e -> CURRENT_CONNECTED_CLIENTS_GAUGE.dec());
-                    config.group().add(conn.channel());
+                    listeningChannel.trackConnection(conn.channel());
                 })
                 .childObserve((connection, state) -> {
                     if (state == CONNECTED) {
@@ -289,14 +298,26 @@ public class Listeners {
         // Initialization of event loop groups, native transport libraries and the native libraries for the security
         httpServer.warmup().block();
 
+        // the SSL contexts take long to build: the listener this one replaces closes its port only now that they are ready
+        try {
+            stopListener(hostPort);
+        } catch (final RuntimeException ex) {
+            // the old listener is closing anyway, and the new one is ready: leaving the port closed helps nobody
+            LOG.warn("Listener {} did not stop cleanly, starting the new one anyway", hostPort, ex);
+        }
+
         // Listener startup
         // with the NIO transport the JDK frees the old port only after closeFuture completes, on the selector thread
         DisposableServer channel;
-        for (long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1); ; ) {
+        // the retry time starts at the first failure: the first attempt alone can take longer, when the event loops are busy
+        for (long deadline = 0; ; ) {
             try {
                 channel = httpServer.bindNow(); // blocking
                 break;
             } catch (ChannelBindException e) {
+                if (deadline == 0) {
+                    deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+                }
                 if (System.nanoTime() >= deadline) {
                     throw e;
                 }
@@ -308,7 +329,9 @@ public class Listeners {
         LOG.info("started listener at {}: {}", hostPort, channel);
     }
 
-    public void stop() {
+    public synchronized void stop() {
+        // a reload that comes later must not bind the ports again
+        started = false;
         for (var key : listeningChannels.keySet()) {
             try {
                 stopListener(key);
@@ -326,7 +349,7 @@ public class Listeners {
      *
      * @throws InterruptedException if it is interrupted while starting or stopping a listener
      */
-    public void reloadCurrentConfiguration() throws InterruptedException, ConfigurationNotValidException {
+    public synchronized void reloadCurrentConfiguration() throws InterruptedException, ConfigurationNotValidException {
         reloadConfiguration(this.currentConfiguration);
     }
 
