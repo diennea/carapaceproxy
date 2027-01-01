@@ -174,7 +174,6 @@ public class Listeners {
             for (final EndpointKey hostPort : listenersToRestart) {
                 LOG.info("Restart {}", hostPort);
                 try {
-                    stopListener(hostPort);
                     final var newConfigurationForListener = currentConfiguration.getListener(hostPort);
                     bootListener(newConfigurationForListener);
                 } catch (final ConfigurationNotValidException | RuntimeException ex) {
@@ -287,14 +286,26 @@ public class Listeners {
         // Initialization of event loop groups, native transport libraries and the native libraries for the security
         httpServer.warmup().block();
 
+        // the SSL contexts take long to build: the listener this one replaces closes its port only now that they are ready
+        try {
+            stopListener(hostPort);
+        } catch (final RuntimeException ex) {
+            // the old listener is closing anyway, and the new one is ready: leaving the port closed helps nobody
+            LOG.warn("Listener {} did not stop cleanly, starting the new one anyway", hostPort, ex);
+        }
+
         // Listener startup
         // with the NIO transport the JDK frees the old port only after closeFuture completes, on the selector thread
         DisposableServer channel;
-        for (long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1); ; ) {
+        // the retry time starts at the first failure: the first attempt alone can take longer, when the event loops are busy
+        for (long deadline = 0; ; ) {
             try {
                 channel = httpServer.bindNow(); // blocking
                 break;
             } catch (ChannelBindException e) {
+                if (deadline == 0) {
+                    deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+                }
                 if (System.nanoTime() >= deadline) {
                     throw e;
                 }

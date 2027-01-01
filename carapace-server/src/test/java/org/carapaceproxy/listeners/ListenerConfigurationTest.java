@@ -4,12 +4,16 @@ import static org.carapaceproxy.utils.CertificatesTestUtils.generateSampleChainD
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+import io.netty.util.concurrent.EventExecutor;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.FutureTask;
@@ -21,6 +25,7 @@ import org.carapaceproxy.core.HttpProxyServer;
 import org.carapaceproxy.core.ListeningChannel;
 import org.carapaceproxy.server.config.ConfigurationChangeInProgressException;
 import org.carapaceproxy.server.mapper.StandardEndpointMapper;
+import org.carapaceproxy.utils.RawHttpClient;
 import org.carapaceproxy.utils.TestUtils;
 import org.junit.Rule;
 import org.junit.Test;
@@ -169,12 +174,37 @@ public class ListenerConfigurationTest {
     public void testListenerFailsWhenThePortStaysBusy() throws Exception {
         try (ServerSocket occupant = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
              HttpProxyServer server = newServerListeningOn(occupant.getLocalPort())) {
+            // the first attempt alone takes 2 seconds: the second of retries is counted after it
+            blockEventLoops(server, 2_000);
             long start = System.nanoTime();
             // the failed bind is logged, not thrown: the listener stays down
             server.start();
-            assertTrue(System.nanoTime() - start >= 1_000_000_000L);
+            assertTrue(System.nanoTime() - start >= 3_000_000_000L);
             assertFalse(server.getListeners().getListeningChannels()
                     .containsKey(new EndpointKey("127.0.0.1", occupant.getLocalPort())));
+        }
+    }
+
+    @Test
+    public void testListenerKeepsServingWhenItsRestartCannotBePrepared() throws Exception {
+        Properties configuration = plainAndTlsListeners();
+        try (HttpProxyServer server = startServer(configuration)) {
+            Path served = Path.of(configuration.getProperty("certificate.1.file"));
+
+            Files.writeString(served, "not a keystore");
+            reloadConfiguration(configuration, server);
+
+            assertSame(tls, listeners.get(tlsKey));
+            try (RawHttpClient client = new RawHttpClient("localhost", tlsKey.port(), true)) {
+                assertNotNull(client.get("/").getStatusLine());
+            }
+
+            // the restart is tried again as soon as it can succeed
+            Files.write(served, generateSampleChainData());
+            reloadConfiguration(configuration, server);
+
+            assertNotSame(tls, listeners.get(tlsKey));
+            assertNotNull(listeners.get(tlsKey));
         }
     }
 
@@ -197,6 +227,26 @@ public class ListenerConfigurationTest {
     }
 
     @Test
+    public void testListenerRestartsWhenItsStopTimesOut() throws Exception {
+        Properties configuration = plainAndTlsListeners();
+        try (HttpProxyServer server = startServer(configuration)) {
+            // the stop of the old listener gives up after 2 seconds: the event loops must stay busy for longer than that
+            blockEventLoops(server, 4_000);
+            configuration.put("listener.1.keepalive", "false");
+            long start = System.nanoTime();
+            reloadConfiguration(configuration, server);
+
+            // the stop did time out
+            assertTrue(System.nanoTime() - start >= 2_000_000_000L);
+            assertNotNull(listeners.get(plainKey));
+            assertNotSame(plain, listeners.get(plainKey));
+            try (RawHttpClient client = new RawHttpClient("localhost", plainKey.port())) {
+                assertNotNull(client.get("/").getStatusLine());
+            }
+        }
+    }
+
+    @Test
     public void testReloadAfterStopStartsNoListener() throws Exception {
         try (HttpProxyServer server = startServer(plainAndTlsListeners())) {
             server.getListeners().stop();
@@ -204,6 +254,18 @@ public class ListenerConfigurationTest {
             server.getListeners().reloadCurrentConfiguration();
 
             assertTrue(listeners.isEmpty());
+        }
+    }
+
+    private static void blockEventLoops(HttpProxyServer server, long millis) {
+        for (EventExecutor eventLoop : server.getEventLoopGroup()) {
+            eventLoop.execute(() -> {
+                try {
+                    Thread.sleep(millis);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
         }
     }
 
