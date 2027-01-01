@@ -1,20 +1,27 @@
 package org.carapaceproxy.listeners;
 
+import static org.carapaceproxy.utils.CertificatesTestUtils.generateSampleChainData;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.nio.file.Files;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.carapaceproxy.configstore.PropertiesConfigurationStore;
 import org.carapaceproxy.core.EndpointKey;
 import org.carapaceproxy.core.HttpProxyServer;
 import org.carapaceproxy.core.ListeningChannel;
 import org.carapaceproxy.server.config.ConfigurationChangeInProgressException;
 import org.carapaceproxy.server.mapper.StandardEndpointMapper;
+import org.carapaceproxy.utils.TestUtils;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -23,6 +30,12 @@ public class ListenerConfigurationTest {
 
     @Rule
     public TemporaryFolder tmpDir = new TemporaryFolder();
+
+    private EndpointKey plainKey;
+    private EndpointKey tlsKey;
+    private Map<EndpointKey, ListeningChannel> listeners;
+    private ListeningChannel plain;
+    private ListeningChannel tls;
 
     @Test
     public void testListenerKeepAliveConfiguration() throws Exception {
@@ -163,6 +176,59 @@ public class ListenerConfigurationTest {
             assertFalse(server.getListeners().getListeningChannels()
                     .containsKey(new EndpointKey("127.0.0.1", occupant.getLocalPort())));
         }
+    }
+
+    @Test
+    public void testReloadsRunOneAtATime() throws Exception {
+        try (HttpProxyServer server = startServer(plainAndTlsListeners())) {
+            // like a certificate renewal, which reloads the listeners from its own thread
+            FutureTask<Void> renewal = new FutureTask<>(() -> {
+                server.getListeners().reloadCurrentConfiguration();
+                return null;
+            });
+
+            // stands for an apply that is still restarting the listeners
+            synchronized (server.getListeners()) {
+                new Thread(renewal).start();
+                assertThrows(TimeoutException.class, () -> renewal.get(500, TimeUnit.MILLISECONDS));
+            }
+            renewal.get(10, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    public void testReloadAfterStopStartsNoListener() throws Exception {
+        try (HttpProxyServer server = startServer(plainAndTlsListeners())) {
+            server.getListeners().stop();
+            // like a certificate renewal that gets to the listeners while the server shuts down
+            server.getListeners().reloadCurrentConfiguration();
+
+            assertTrue(listeners.isEmpty());
+        }
+    }
+
+    private Properties plainAndTlsListeners() throws Exception {
+        plainKey = new EndpointKey("localhost", TestUtils.getFreePort());
+        tlsKey = new EndpointKey("localhost", TestUtils.getFreePort());
+        Properties configuration = new Properties();
+        configuration.put("certificate.1.hostname", "*");
+        configuration.put("certificate.1.file", Files.write(tmpDir.newFile().toPath(), generateSampleChainData()).toString());
+        configuration.put("listener.1.host", plainKey.host());
+        configuration.put("listener.1.port", String.valueOf(plainKey.port()));
+        configuration.put("listener.2.host", tlsKey.host());
+        configuration.put("listener.2.port", String.valueOf(tlsKey.port()));
+        configuration.put("listener.2.ssl", "true");
+        return configuration;
+    }
+
+    private HttpProxyServer startServer(Properties configuration) throws Exception {
+        HttpProxyServer server = new HttpProxyServer(StandardEndpointMapper::new, tmpDir.newFolder());
+        server.configureAtBoot(new PropertiesConfigurationStore(configuration));
+        server.start();
+        listeners = server.getListeners().getListeningChannels();
+        plain = listeners.get(plainKey);
+        tls = listeners.get(tlsKey);
+        return server;
     }
 
     private HttpProxyServer newServerListeningOn(int port) throws Exception {

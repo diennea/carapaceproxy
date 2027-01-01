@@ -99,7 +99,7 @@ public class Listeners {
         return listeningChannels;
     }
 
-    public void start() throws InterruptedException, ConfigurationNotValidException {
+    public synchronized void start() throws InterruptedException, ConfigurationNotValidException {
         started = true;
         reloadConfiguration(currentConfiguration);
     }
@@ -111,7 +111,7 @@ public class Listeners {
      * @throws InterruptedException if it is interrupted while starting or stopping a listener
      * @see #reloadCurrentConfiguration()
      */
-    void reloadConfiguration(final RuntimeServerConfiguration newConfiguration) throws InterruptedException, ConfigurationNotValidException {
+    synchronized void reloadConfiguration(final RuntimeServerConfiguration newConfiguration) throws InterruptedException, ConfigurationNotValidException {
         if (!started) {
             this.currentConfiguration = newConfiguration;
             return;
@@ -308,7 +308,9 @@ public class Listeners {
         LOG.info("started listener at {}: {}", hostPort, channel);
     }
 
-    public void stop() {
+    public synchronized void stop() {
+        // a reload that comes later must not bind the ports again
+        started = false;
         for (var key : listeningChannels.keySet()) {
             try {
                 stopListener(key);
@@ -326,7 +328,7 @@ public class Listeners {
      *
      * @throws InterruptedException if it is interrupted while starting or stopping a listener
      */
-    public void reloadCurrentConfiguration() throws InterruptedException, ConfigurationNotValidException {
+    public synchronized void reloadCurrentConfiguration() throws InterruptedException, ConfigurationNotValidException {
         reloadConfiguration(this.currentConfiguration);
     }
 
