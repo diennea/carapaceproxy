@@ -4,6 +4,10 @@ import static org.carapaceproxy.utils.AlpnUtils.configureAlpnForServer;
 import static org.carapaceproxy.utils.CertificatesUtils.loadKeyStoreData;
 import static org.carapaceproxy.utils.CertificatesUtils.loadKeyStoreFromFile;
 import static org.carapaceproxy.utils.CertificatesUtils.readChainFromKeystore;
+import com.google.common.hash.Hashing;
+import io.netty.channel.Channel;
+import io.netty.channel.group.ChannelGroup;
+import io.netty.channel.group.DefaultChannelGroup;
 import io.netty.handler.ssl.OpenSsl;
 import io.netty.handler.ssl.OpenSslCachingX509KeyManagerFactory;
 import io.netty.handler.ssl.SslContext;
@@ -11,12 +15,14 @@ import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.SslProvider;
 import io.netty.util.Attribute;
 import io.netty.util.AttributeKey;
+import io.netty.util.concurrent.GlobalEventExecutor;
 import io.netty.util.DomainWildcardMappingBuilder;
 import io.prometheus.client.Counter;
 import java.io.File;
 import java.io.IOException;
 import java.net.IDN;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -34,10 +40,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentMap;
 import java.util.stream.Collectors;
 import javax.net.ssl.KeyManagerFactory;
+import org.carapaceproxy.configstore.CertificateData;
 import org.carapaceproxy.server.config.ConfigurationNotValidException;
 import org.carapaceproxy.server.config.NetworkListenerConfiguration;
 import org.carapaceproxy.server.config.SSLCertificateConfiguration;
@@ -72,6 +80,15 @@ public class ListeningChannel {
      * changes, every SSL listener must rebind.
      */
     private final Map<String, SslContext> sslContexts;
+    /**
+     * Digest of the keystore of each certificate, as it was when this listener was built.
+     */
+    private final Map<String, String> keystoreDigests;
+    /**
+     * Client connections accepted by this listener, closed when it is disposed.
+     * It stays closed: a listener that stops late can still accept a connection after that.
+     */
+    private final ChannelGroup group = new DefaultChannelGroup(GlobalEventExecutor.INSTANCE, true);
     private final File basePath;
     private final RuntimeServerConfiguration currentConfiguration;
     private final HttpProxyServer parent;
@@ -82,7 +99,8 @@ public class ListeningChannel {
             final RuntimeServerConfiguration currentConfiguration,
             final HttpProxyServer parent,
             final ConcurrentMap<String, SslContext> cachedSslContexts,
-            final NetworkListenerConfiguration config
+            final NetworkListenerConfiguration config,
+            final Map<String, String> keystoreDigests
     ) throws ConfigurationNotValidException {
         this.localPort = config.port() + parent.getListenersOffsetPort();
         this.config = config;
@@ -90,6 +108,7 @@ public class ListeningChannel {
         this.basePath = basePath;
         this.currentConfiguration = currentConfiguration;
         this.parent = parent;
+        this.keystoreDigests = keystoreDigests;
         this.sslContexts = new HashMap<>(currentConfiguration.getCertificates().size());
         for (final SSLCertificateConfiguration certificate : currentConfiguration.getCertificates().values()) {
             final String certificateId = certificate.getId();
@@ -120,7 +139,7 @@ public class ListeningChannel {
         try {
             this.channel.disposeNow(Duration.ofSeconds(2));
         } finally {
-            FutureMono.from(this.config.group().close()).block(Duration.ofSeconds(2));
+            FutureMono.from(this.group.close()).block(Duration.ofSeconds(2));
         }
     }
 
@@ -128,8 +147,38 @@ public class ListeningChannel {
         totalRequests.inc();
     }
 
-    public void clear() {
-        this.sslContexts.clear();
+    void trackConnection(final Channel channel) {
+        this.group.add(channel);
+    }
+
+    /**
+     * Digests the keystore each certificate would be loaded from now, to compare it with {@link #getKeystoreDigests()}.
+     *
+     * @param configuration the configuration that lists the certificates
+     * @param parent        the server, for the certificates kept in the store
+     * @return a digest by certificate id; a certificate without data has no entry
+     */
+    static Map<String, String> keystoreDigests(final RuntimeServerConfiguration configuration, final HttpProxyServer parent) {
+        final Map<String, String> digests = new HashMap<>();
+        for (final SSLCertificateConfiguration certificate : configuration.getCertificates().values()) {
+            // same order as loadKeyStore: the store first, then the file
+            final CertificateData stored = parent.getDynamicCertificatesManager().getCertificateDataForDomain(certificate.getId());
+            byte[] keystore = stored != null ? stored.getKeystoreData() : null;
+            if ((keystore == null || keystore.length == 0) && !StringUtils.isBlank(certificate.getFile())) {
+                final File file = certificate.getFile().startsWith("/") ? new File(certificate.getFile()) : new File(parent.getBasePath(), certificate.getFile());
+                try {
+                    keystore = Files.readAllBytes(file.toPath());
+                } catch (final IOException e) {
+                    // no listener can be built from it, so this never equals what a running listener remembers
+                    digests.put(certificate.getId(), "unreadable");
+                    continue;
+                }
+            }
+            if (keystore != null && keystore.length > 0) {
+                digests.put(certificate.getId(), Hashing.sha256().hashBytes(keystore).toString());
+            }
+        }
+        return Map.copyOf(digests);
     }
 
     private SslContext bootSslContext(final NetworkListenerConfiguration listener, final SSLCertificateConfiguration certificate) throws ConfigurationNotValidException {
@@ -203,6 +252,32 @@ public class ListeningChannel {
 
     public NetworkListenerConfiguration getConfig() {
         return this.config;
+    }
+
+    // the configuration of the server this listener was built from, which may be older than the current one
+    RuntimeServerConfiguration getServerConfiguration() {
+        return this.currentConfiguration;
+    }
+
+    Map<String, String> getKeystoreDigests() {
+        return this.keystoreDigests;
+    }
+
+    /**
+     * Gets the certificates this listener asks OCSP responses for.
+     *
+     * @return the certificates, empty when OCSP stapling is disabled or this listener does not use SSL
+     */
+    Set<Certificate> getStapledCertificates() {
+        if (!this.config.ssl()) {
+            // it builds SSL contexts too, but it never serves them
+            return Set.of();
+        }
+        final AttributeKey<Object> key = AttributeKey.valueOf(Listeners.OCSP_CERTIFICATE_CHAIN);
+        return this.sslContexts.values().stream()
+                .map(sslContext -> (Certificate) sslContext.attributes().attr(key).get())
+                .filter(Objects::nonNull)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     public int getTotalRequests() {

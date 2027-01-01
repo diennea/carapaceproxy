@@ -22,11 +22,15 @@ package org.carapaceproxy.server.certificates.ocsp;
 import static org.carapaceproxy.server.certificates.DynamicCertificatesManager.DEFAULT_KEYPAIRS_SIZE;
 import static org.carapaceproxy.utils.CertificatesTestUtils.generateSampleChain;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import java.security.cert.Certificate;
+import java.util.Set;
+import org.carapaceproxy.core.RuntimeServerConfiguration;
 import org.carapaceproxy.core.TrustStoreManager;
 import org.junit.Test;
 import org.shredzone.acme4j.util.KeyPairUtils;
@@ -59,5 +63,23 @@ public class OcspStaplingManagerTest {
         manager.run(); // an escaping error would cancel the scheduled task
 
         verify(manager).performStaplingForCertificate(chain);
+    }
+
+    @Test
+    public void testReloadKeepsTheCertificatesUntilTheyAreNotServed() throws Exception {
+        final var manager = spy(new OcspStaplingManager(mock(TrustStoreManager.class)));
+        final Certificate[] served = generateSampleChain(KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE), false);
+        final Certificate[] renewed = generateSampleChain(KeyPairUtils.createKeyPair(DEFAULT_KEYPAIRS_SIZE), false);
+        manager.addCertificateForStapling(served);
+        manager.addCertificateForStapling(renewed);
+        doReturn(true).when(manager).performStaplingForCertificate(any());
+
+        // the listeners left running by a reload do not register their certificates again
+        manager.reloadConfiguration(new RuntimeServerConfiguration());
+        manager.retainCertificates(Set.of(served[0]));
+        manager.run();
+
+        verify(manager).performStaplingForCertificate(served);
+        verify(manager, never()).performStaplingForCertificate(renewed);
     }
 }
