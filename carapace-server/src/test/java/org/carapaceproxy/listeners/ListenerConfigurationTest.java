@@ -14,15 +14,18 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
 import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.carapaceproxy.configstore.CertificateData;
 import org.carapaceproxy.configstore.PropertiesConfigurationStore;
 import org.carapaceproxy.core.EndpointKey;
 import org.carapaceproxy.core.HttpProxyServer;
 import org.carapaceproxy.core.ListeningChannel;
+import org.carapaceproxy.server.certificates.DynamicCertificateState;
 import org.carapaceproxy.server.config.ConfigurationChangeInProgressException;
 import org.carapaceproxy.server.mapper.StandardEndpointMapper;
 import org.carapaceproxy.utils.RawHttpClient;
@@ -182,6 +185,96 @@ public class ListenerConfigurationTest {
             assertTrue(System.nanoTime() - start >= 3_000_000_000L);
             assertFalse(server.getListeners().getListeningChannels()
                     .containsKey(new EndpointKey("127.0.0.1", occupant.getLocalPort())));
+        }
+    }
+
+    @Test
+    public void testUnchangedListenersKeepRunning() throws Exception {
+        Properties configuration = plainAndTlsListeners();
+        try (HttpProxyServer server = startServer(configuration);
+             RawHttpClient client = new RawHttpClient("localhost", plainKey.port())) {
+            String statusLine = client.get("/").getStatusLine();
+
+            reloadConfiguration(configuration, server);
+
+            assertSame(plain, listeners.get(plainKey));
+            assertSame(tls, listeners.get(tlsKey));
+            // the connection opened before the apply is still served
+            assertEquals(statusLine, client.get("/").getStatusLine());
+        }
+    }
+
+    @Test
+    public void testUnchangedListenersKeepRunningWithAPortOffset() throws Exception {
+        int offset = 1000;
+        Properties configuration = plainAndTlsListeners();
+        // the listeners still bind the free ports: the configured ones are lower by the offset
+        configuration.put("listener.offset.port", String.valueOf(offset));
+        configuration.put("listener.1.port", String.valueOf(plainKey.port() - offset));
+        configuration.put("listener.2.port", String.valueOf(tlsKey.port() - offset));
+        try (HttpProxyServer server = startServer(configuration)) {
+            assertNotNull(plain);
+            assertNotNull(tls);
+
+            reloadConfiguration(configuration, server);
+            assertSame(plain, listeners.get(plainKey));
+            assertSame(tls, listeners.get(tlsKey));
+
+            configuration.put("listener.1.keepalive", "false");
+            reloadConfiguration(configuration, server);
+            assertNotNull(listeners.get(plainKey));
+            assertNotSame(plain, listeners.get(plainKey));
+            assertSame(tls, listeners.get(tlsKey));
+            assertEquals(2, listeners.size());
+        }
+    }
+
+    @Test
+    public void testListenerRestartsWhenItsConfigurationChanges() throws Exception {
+        Properties configuration = plainAndTlsListeners();
+        try (HttpProxyServer server = startServer(configuration)) {
+            // the OCSP flag is part of the SSL contexts
+            configuration.put("ocsp.enabled", "true");
+            reloadConfiguration(configuration, server);
+            assertSame(plain, listeners.get(plainKey));
+            assertNotSame(tls, listeners.get(tlsKey));
+
+            tls = listeners.get(tlsKey);
+            configuration.put("listener.1.keepalive", "false");
+            reloadConfiguration(configuration, server);
+            assertNotSame(plain, listeners.get(plainKey));
+            assertSame(tls, listeners.get(tlsKey));
+        }
+    }
+
+    @Test
+    public void testTlsListenerRestartsWhenACertificateFileChanges() throws Exception {
+        Properties configuration = plainAndTlsListeners();
+        try (HttpProxyServer server = startServer(configuration)) {
+            Files.write(Path.of(configuration.getProperty("certificate.1.file")), generateSampleChainData());
+            reloadConfiguration(configuration, server);
+
+            assertSame(plain, listeners.get(plainKey));
+            assertNotSame(tls, listeners.get(tlsKey));
+        }
+    }
+
+    @Test
+    public void testTlsListenerRestartsWhenACertificateIsIssued() throws Exception {
+        Properties configuration = plainAndTlsListeners();
+        configuration.put("certificate.2.hostname", "localhost");
+        configuration.put("certificate.2.mode", "manual");
+        try (HttpProxyServer server = startServer(configuration)) {
+            // a certificate still without data is no reason to restart
+            reloadConfiguration(configuration, server);
+            assertSame(tls, listeners.get(tlsKey));
+
+            server.getDynamicCertificatesManager().getConfigurationStore().saveCertificate(new CertificateData(
+                    "localhost", Base64.getEncoder().encodeToString(generateSampleChainData()), DynamicCertificateState.AVAILABLE));
+            server.getDynamicCertificatesManager().setStateOfCertificate("localhost", DynamicCertificateState.AVAILABLE);
+
+            assertSame(plain, listeners.get(plainKey));
+            assertNotSame(tls, listeners.get(tlsKey));
         }
     }
 

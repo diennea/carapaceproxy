@@ -36,8 +36,6 @@ import static org.carapaceproxy.server.config.NetworkListenerConfiguration.DEFAU
 import static org.carapaceproxy.server.config.NetworkListenerConfiguration.DEFAULT_SSL_PROTOCOLS;
 import static org.carapaceproxy.server.config.NetworkListenerConfiguration.getDefaultHttpProtocols;
 import static org.carapaceproxy.server.filters.RequestFilterFactory.buildRequestFilter;
-import io.netty.channel.group.DefaultChannelGroup;
-import io.netty.util.concurrent.DefaultEventExecutor;
 import java.io.File;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
@@ -375,8 +373,7 @@ public class RuntimeServerConfiguration {
                         protocols.isEmpty() ? getDefaultHttpProtocols(ssl) : protocols.stream()
                                 .map(String::toUpperCase)
                                 .map(HttpProtocol::valueOf)
-                                .collect(Collectors.toUnmodifiableSet()),
-                        new DefaultChannelGroup(new DefaultEventExecutor())));
+                                .collect(Collectors.toUnmodifiableSet())));
             }
         }
     }
